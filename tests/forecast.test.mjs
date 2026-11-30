@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregateWeekly, mondayKey, scoreF1, seasonalIndices, entityRhythm, discoveryPrior, simulateForecast, forecastPlaySeries, evaluateRanking, chooseModel, backtest, buildForecast, buildEntityForecast } from '../js/forecast.js';
-import { getForecastData, processSpotifyZip } from '../js/store.js';
+import { calculateArtistDailyStreaks, calculateGlobalKPIs, calculateListeningStreaks, calculateTrackGapStreaks, getConfig, getForecastData, processSpotifyZip } from '../js/store.js';
 
 function entry(date, artist = 'Artist', track = 'Song', minutes = 2) {
     return { ts: new Date(`${date}T12:00:00`), artistName: artist, trackName: track, durationMin: minutes, msPlayed: minutes * 60000 };
@@ -116,7 +116,7 @@ test('backtesting ignores data after cutoff and marks incomplete years unavailab
 test('Forecast import retains short plays without changing existing dashboard filters', async () => {
     const previous = globalThis.JSZip;
     const raw = [60000, 10000].map(ms_played => ({ ts: '2025-01-01T12:00:00Z', ms_played, master_metadata_track_name: 'Song', master_metadata_album_artist_name: 'Artist' }));
-    globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => JSON.stringify(raw) }) }; } };
+    globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => `\uFEFF${JSON.stringify(raw)}` }) }; } };
     try {
         const dashboard = await processSpotifyZip({}, { minPlayMs: 30000 });
         assert.equal(dashboard.length, 1);
@@ -151,6 +151,78 @@ test('track version merging is opt-in and removes only supported trailing versio
 
         const separate = await processSpotifyZip({}, { minPlayMs: 0, mergeTrackVersions: false });
         assert.deepEqual(separate.map(entry => entry.trackName), raw.map(entry => entry.master_metadata_track_name));
+    } finally { globalThis.JSZip = previous; }
+});
+
+test('ZIP processing rejects malformed entries and preserves zero-valued settings', async () => {
+    const previous = globalThis.JSZip;
+    const raw = [
+        null,
+        { ts: 'invalid', ms_played: 60000 },
+        { ts: '2025-01-01T12:00:00Z', ms_played: 'not-a-number' },
+        { ts: '2025-01-01T12:00:00Z', ms_played: 0, master_metadata_track_name: 'Zero', master_metadata_album_artist_name: 'Artist' },
+        { ts: '2025-01-02T12:00:00Z', ms_played: 60000, master_metadata_track_name: 'Minute', master_metadata_album_artist_name: 'Artist' }
+    ];
+    globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => JSON.stringify(raw) }) }; } };
+    try {
+        const data = await processSpotifyZip({}, { minPlayMs: 0, f1MinutesWeight: 0, streakGapDays: 2 });
+        assert.equal(data.length, 2);
+        assert.equal(getForecastData().length, 2);
+        assert.equal(getConfig().f1MinutesWeight, 0);
+        assert.equal(getConfig().streakGapDays, 2);
+
+        const second = await processSpotifyZip({}, { minPlayMs: 60000 });
+        assert.equal(second.length, 1);
+        assert.equal(getConfig().f1MinutesWeight, 50);
+        assert.equal(getConfig().streakGapDays, 1);
+        await assert.rejects(
+            processSpotifyZip({}, { minPlayMs: 120000 }),
+            /No plays match the current analysis settings/
+        );
+        assert.equal(getForecastData().length, 0);
+    } finally { globalThis.JSZip = previous; }
+});
+
+test('configured streak gap is DST-safe and empty KPIs stay numeric', () => {
+    const previous = globalThis.JSZip;
+    globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => JSON.stringify([
+        { ts: '2025-03-29T12:00:00Z', ms_played: 60000 },
+        { ts: '2025-03-31T12:00:00Z', ms_played: 60000 },
+        { ts: '2025-04-03T12:00:00Z', ms_played: 60000 }
+    ]) }) }; } };
+    return processSpotifyZip({}, { minPlayMs: 0, streakGapDays: 2 }).then(data => {
+        assert.equal(calculateListeningStreaks(data).longest, 2);
+        const empty = calculateGlobalKPIs([]);
+        assert.equal(empty.totalPlays, 0);
+        assert.equal(empty.skipRate, '0.0');
+        assert.equal(empty.maxDay, null);
+    }).finally(() => { globalThis.JSZip = previous; });
+});
+
+test('entity gap streaks count calendar days without any listening', () => {
+    const rows = [
+        { date: '2025-01-01', trackName: 'Target', durationMin: 3 },
+        { date: '2025-01-04', trackName: 'Other', durationMin: 3 },
+        { date: '2025-01-10', trackName: 'Target', durationMin: 3 }
+    ];
+    assert.deepEqual(calculateTrackGapStreaks(rows), [
+        { name: 'Target', gap: 8, from: '2025-01-02', to: '2025-01-09' }
+    ]);
+});
+
+test('entity streaks use an artist own dates with the configured gap', async () => {
+    const previous = globalThis.JSZip;
+    const raw = [
+        { ts: '2025-01-01T12:00:00Z', ms_played: 60000, master_metadata_album_artist_name: 'A' },
+        { ts: '2025-01-02T12:00:00Z', ms_played: 60000, master_metadata_album_artist_name: 'B' },
+        { ts: '2025-01-03T12:00:00Z', ms_played: 60000, master_metadata_album_artist_name: 'A' }
+    ];
+    globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => JSON.stringify(raw) }) }; } };
+    try {
+        const data = await processSpotifyZip({}, { minPlayMs: 0, streakGapDays: 2 });
+        assert.deepEqual(calculateArtistDailyStreaks(data), [
+            { name: 'A', streak: 2, from: '2025-01-01', to: '2025-01-03' }
+        ]);
     } finally { globalThis.JSZip = previous; }
 });
 

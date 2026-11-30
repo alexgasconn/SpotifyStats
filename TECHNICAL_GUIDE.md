@@ -72,6 +72,8 @@ Trigger path starts in [js/main.js](js/main.js) from upload actions.
 - Call processSpotifyZip from store.
 - Receive canonical normalized event array.
 
+The bundled demo follows the same ingestion path by loading [demo/spotify-demo.zip](demo/spotify-demo.zip). Its source metadata is synthetic and anonymized; the fixture exercises the production parser rather than bypassing normalization.
+
 ### 3.2 Canonical state creation
 
 Main state object:
@@ -332,15 +334,17 @@ Requirements:
 
 ## 12) Testing strategy and fixtures
 
-This repository currently has no automated tests. Recommended plan:
+This repository uses Node's built-in test runner:
+
+```powershell
+node --test tests/*.test.mjs
+```
+
+Current coverage includes ingestion, date parsing, filters, Wrapped, entity detail, and forecast logic.
 
 ### 12.1 Unit tests for store
 
-Target all pure functions in [js/store.js](js/store.js).
-
-Suggested harness:
-
-- Vitest or Jest
+Prioritize pure functions in [js/store.js](js/store.js), especially edge cases around sparse data, invalid imports, deterministic ranking, and date boundaries.
 
 ### 12.2 Golden fixtures
 
@@ -401,6 +405,13 @@ Recommendations:
 - cache intermediate group maps for large arrays
 - consider table virtualization for very large history views
 
+Current safeguards:
+
+- ZIP history files are normalized incrementally instead of retaining a concatenated raw copy
+- expensive tabs are lazily rendered and filter updates recompute only the active tab
+- Explorer paginates the history table to 200 rows
+- forecast simulations run in a Web Worker and cache identical requests
+
 ---
 
 ## 15) Reliability and edge-case handling
@@ -426,9 +437,7 @@ Current posture:
 - analytics is local and client-side
 - no backend upload pipeline in the main app
 
-Hardening recommendation:
-
-- remove third-party analytics script tag from [index.html](index.html) in strict privacy deployments
+There is no analytics/tracking script in the application. Runtime libraries are loaded from CDNs, while Spotify history remains in browser memory and is not uploaded.
 
 ---
 

@@ -5,8 +5,7 @@
 // ─────────────────────────────────────────────
 import { formatDate, formatDateTime } from './utils.js';
 
-// Config is set per-load and used by processEntry via closure
-let _cfg = {
+const DEFAULT_CONFIG = Object.freeze({
     minPlayMs: 30000,
     skipMode: 'both',
     skipThresholdMs: 30000,
@@ -17,12 +16,20 @@ let _cfg = {
     streakGapDays: 1,
     f1MinutesWeight: 50,
     mergeTrackVersions: false,
-};
+});
+
+// Config is set per-load and used by processEntry via closure
+let _cfg = { ...DEFAULT_CONFIG };
 
 let _forecastData = [];
 export function getForecastData() { return _forecastData; }
 export function getConfig() { return { ..._cfg }; }
-export function setF1Weight(minutesWeight) { _cfg.f1MinutesWeight = Math.max(0, Math.min(100, Number(minutesWeight) || 50)); }
+export function setF1Weight(minutesWeight) {
+    const value = Number(minutesWeight);
+    _cfg.f1MinutesWeight = Number.isFinite(value)
+        ? Math.max(0, Math.min(100, value))
+        : DEFAULT_CONFIG.f1MinutesWeight;
+}
 
 function formatLocalDate(dateObj) {
     const year = dateObj.getFullYear();
@@ -38,7 +45,17 @@ function normalizeTrackVersionName(trackName) {
 }
 
 export async function processSpotifyZip(zipFile, config = {}, onProgress = null) {
-    _cfg = { ..._cfg, ...config };
+    _forecastData = [];
+    _cfg = {
+        ...DEFAULT_CONFIG,
+        ...config,
+        minPlayMs: clampNumber(config.minPlayMs, 0, 86400000, DEFAULT_CONFIG.minPlayMs),
+        skipThresholdMs: clampNumber(config.skipThresholdMs, 0, 86400000, DEFAULT_CONFIG.skipThresholdMs),
+        topN: clampNumber(config.topN, 1, 100, DEFAULT_CONFIG.topN),
+        streakGapDays: clampNumber(config.streakGapDays, 1, 30, DEFAULT_CONFIG.streakGapDays),
+        f1MinutesWeight: clampNumber(config.f1MinutesWeight, 0, 100, DEFAULT_CONFIG.f1MinutesWeight),
+        skipMode: ['reason', 'time', 'both'].includes(config.skipMode) ? config.skipMode : DEFAULT_CONFIG.skipMode
+    };
 
     const report = (pct, msg) => {
         if (typeof onProgress === 'function') onProgress(pct, msg);
@@ -66,7 +83,9 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
 
     report(16, `Found ${historyFiles.length} history files. Reading JSON...`);
 
-    const allEntries = [];
+    const processedData = [];
+    const forecastEntries = [];
+    let rawCount = 0;
     for (let i = 0; i < historyFiles.length; i++) {
         const file = historyFiles[i];
         const filePct = 16 + Math.round(((i + 1) / historyFiles.length) * 54);
@@ -76,38 +95,51 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
         let parsed;
         try {
             const text = await file.async('string');
-            parsed = JSON.parse(text);
+            parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
         } catch (err) {
             throw new Error(`Failed to parse ${file.name}: ${err.message}`);
         }
-        allEntries.push(parsed);
-    }
-
-    report(74, 'Transforming entries and applying filters...');
-    await new Promise(resolve => setTimeout(resolve, 0));
-    const entries = allEntries.flat();
-    const processedData = [];
-    const forecastEntries = [];
-    for (let offset = 0; offset < entries.length; offset += 5000) {
-        const end = Math.min(offset + 5000, entries.length);
-        for (let index = offset; index < end; index++) {
-            const processed = processEntry(entries[index], 0);
-            if (processed) {
-                forecastEntries.push(processed);
-                if (processed.msPlayed >= _cfg.minPlayMs) processedData.push(processed);
-            }
+        if (!Array.isArray(parsed)) {
+            throw new Error(`Failed to parse ${file.name}: expected an array of streaming entries.`);
         }
-        report(74 + Math.round((end / entries.length) * 11), `Processing entries: ${end.toLocaleString()} / ${entries.length.toLocaleString()}`);
-        await new Promise(resolve => setTimeout(resolve, 0));
+        for (let offset = 0; offset < parsed.length; offset += 5000) {
+            const end = Math.min(offset + 5000, parsed.length);
+            for (let index = offset; index < end; index++) {
+                rawCount++;
+                const processed = processEntry(parsed[index], 0);
+                if (processed) {
+                    forecastEntries.push(processed);
+                    if (processed.msPlayed >= _cfg.minPlayMs) processedData.push(processed);
+                }
+            }
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
     }
 
-    report(86, 'Sorting timeline and finalizing data...');
+    if (!rawCount) {
+        throw new Error('The history files do not contain any streaming entries.');
+    }
+    if (!processedData.length) {
+        throw new Error('No plays match the current analysis settings. Lower the minimum play time or include the excluded content types.');
+    }
+
+    report(80, 'Sorting timeline and finalizing data...');
     await new Promise(resolve => setTimeout(resolve, 0));
-    const sorted = processedData.sort((a, b) => a.ts - b.ts);
-    _forecastData = forecastEntries.sort((a, b) => a.ts - b.ts);
+    const sorted = processedData.sort(compareEntries);
+    _forecastData = forecastEntries.sort(compareEntries);
 
     report(90, 'Data processing complete. Preparing dashboard...');
     return sorted;
+}
+
+function clampNumber(value, min, max, fallback) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.max(min, Math.min(max, number));
+}
+
+function compareEntries(first, second) {
+    return first.ts - second.ts;
 }
 
 function normalizePlatform(raw) {
@@ -129,15 +161,15 @@ function normalizePlatform(raw) {
     if (p.includes('samsung') || p.includes('smart tv') || p.includes('smarttv') || p.includes('tv')) return 'Smart TV';
     if (p.includes('car') || p.includes('carplay')) return 'Car';
     if (p.includes('watch') || p.includes('wearos') || p.includes('wear')) return 'Wearable';
-    // Capitalize first word as fallback
     return raw.charAt(0).toUpperCase() + raw.slice(1).split(/[\s_-]/)[0];
 }
 
 function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
-    const msPlayed = entry.ms_played ?? 0;
-    if (msPlayed < minPlayMs) return null;
+    if (!entry || typeof entry !== 'object') return null;
+    const msPlayed = Number(entry.ms_played ?? 0);
+    if (!Number.isFinite(msPlayed) || msPlayed < minPlayMs || msPlayed < 0) return null;
     const ts = new Date(entry.ts);
-    if (isNaN(ts)) return null;
+    if (!Number.isFinite(ts.getTime())) return null;
 
     const isPodcast = !!(entry.episode_name && entry.episode_show_name);
     if (isPodcast && !_cfg.includePodcasts) return null;
@@ -148,7 +180,7 @@ function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
     const isIncognito = !!(entry.incognito_mode);
     if (isIncognito && !_cfg.includeIncognito) return null;
 
-    const month = ts.getMonth(); // 0-11
+    const month = ts.getMonth();
     const season = month >= 2 && month <= 4 ? 'spring'
         : month >= 5 && month <= 7 ? 'summer'
             : month >= 8 && month <= 10 ? 'autumn'
@@ -176,7 +208,7 @@ function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
         year: ts.getFullYear(),
         month,
         hour,
-        weekday: (ts.getDay() + 6) % 7, // Monday=0
+        weekday: (ts.getDay() + 6) % 7,
         reasonEnd: entry.reason_end || 'unknown',
         reasonStart: entry.reason_start || 'unknown',
         platform: normalizePlatform(entry.platform),
@@ -188,7 +220,7 @@ function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
             const byTime = msPlayed < _cfg.skipThresholdMs;
             if (_cfg.skipMode === 'reason') return byReason;
             if (_cfg.skipMode === 'time') return byTime;
-            return byReason || byTime; // 'both'
+            return byReason || byTime;
         })()
     };
 }
@@ -198,13 +230,20 @@ function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
 // ─────────────────────────────────────────────
 
 export function calculateGlobalKPIs(data) {
-    if (!data.length) return {};
+    if (!data?.length) {
+        return {
+            totalMinutes: 0, totalHours: 0, totalDays: 0, musicMinutes: 0,
+            uniqueTracks: 0, uniqueArtists: 0, uniqueAlbums: 0, activeDays: 0,
+            avgPerDay: 0, maxDayMinutes: 0, maxDay: null, totalPlays: 0,
+            skipped: 0, skipRate: '0.0', years: [], firstDate: null, lastDate: null
+        };
+    }
     const music = data.filter(d => !d.isPodcast && d.trackName);
 
     const totalMinutes = data.reduce((s, d) => s + d.durationMin, 0);
     const musicMinutes = music.reduce((s, d) => s + d.durationMin, 0);
 
-    const uniqueTracks = new Set(music.map(d => d.trackName)).size;
+    const uniqueTracks = new Set(music.map(d => JSON.stringify([d.trackName, d.artistName]))).size;
     const uniqueArtists = new Set(music.map(d => d.artistName).filter(Boolean)).size;
     const uniqueAlbums = new Set(music.map(d => `${d.albumName}__${d.artistName}`).filter(a => !a.startsWith('null'))).size;
 
@@ -376,6 +415,31 @@ function getStartOfWeek(d) {
     const dayFromMonday = (date.getDay() + 6) % 7;
     date.setDate(date.getDate() - dayFromMonday);
     return formatLocalDate(date);
+}
+
+function dateKeyToDayNumber(dateKey) {
+    const match = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return NaN;
+    return Math.floor(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86400000);
+}
+
+function dateDiffDays(first, second) {
+    return dateKeyToDayNumber(first) - dateKeyToDayNumber(second);
+}
+
+function countLongestStreak(dates, maxGap = _cfg.streakGapDays) {
+    if (!dates.length) return 0;
+    let longest = 1;
+    let current = 1;
+    for (let i = 1; i < dates.length; i++) {
+        if (dateDiffDays(dates[i], dates[i - 1]) <= maxGap) {
+            current++;
+            longest = Math.max(longest, current);
+        } else {
+            current = 1;
+        }
+    }
+    return longest;
 }
 
 export function calculateAggregatedTimeline(data, unit = 'week') {
@@ -701,13 +765,14 @@ export function calculateListeningStreaks(data) {
     const dates = [...dateSet].sort();
     if (!dates.length) return { longest: 0, current: 0, longestStart: null, longestEnd: null };
 
+    const maxGap = Math.max(1, _cfg.streakGapDays);
     let longest = 1, current = 1;
     let longestStart = dates[0], longestEnd = dates[0];
     let streakStart = dates[0];
 
     for (let i = 1; i < dates.length; i++) {
-        const diff = (new Date(dates[i]) - new Date(dates[i - 1])) / 86400000;
-        if (diff === 1) {
+        const diff = dateDiffDays(dates[i], dates[i - 1]);
+        if (diff <= maxGap) {
             current++;
             if (current > longest) {
                 longest = current;
@@ -721,11 +786,9 @@ export function calculateListeningStreaks(data) {
     }
 
     // Current streak
-    const lastDate = new Date(dates[dates.length - 1]);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const gapDays = Math.floor((today - lastDate) / 86400000);
-    const currentStreak = gapDays <= 1 ? current : 0;
+    const today = formatLocalDate(new Date());
+    const gapDays = dateDiffDays(today, dates[dates.length - 1]);
+    const currentStreak = gapDays <= maxGap ? current : 0;
 
     return { longest, longestStart, longestEnd, current: currentStreak };
 }
@@ -743,34 +806,29 @@ export function calculateAlbumDailyStreaks(data, topN = 15) {
 }
 
 function _calcItemStreaks(data, keyFn, topN) {
-    // Build map: date -> Set of items
-    const byDate = {};
+    const datesByItem = {};
     data.forEach(d => {
         const k = keyFn(d);
         if (!k) return;
-        if (!byDate[d.date]) byDate[d.date] = new Set();
-        byDate[d.date].add(k);
+        if (!datesByItem[k]) datesByItem[k] = new Set();
+        datesByItem[k].add(d.date);
     });
-    const dates = Object.keys(byDate).sort();
 
-    // Get top items by play count
     const plays = {};
     data.forEach(d => { const k = keyFn(d); if (k) plays[k] = (plays[k] || 0) + 1; });
     const topItems = Object.entries(plays).sort((a, b) => b[1] - a[1]).slice(0, 300).map(a => a[0]);
 
     const result = [];
+    const maxGap = Math.max(1, _cfg.streakGapDays);
     topItems.forEach(item => {
+        const dates = [...(datesByItem[item] || [])].sort();
         let longest = 0, cur = 0, tempStart = null, bestStart = null, bestEnd = null;
         for (let i = 0; i < dates.length; i++) {
-            if (byDate[dates[i]].has(item)) {
-                if (cur === 0) tempStart = dates[i];
-                const diff = i > 0 ? (new Date(dates[i]) - new Date(dates[i - 1])) / 86400000 : 1;
-                if (diff > 1 && cur > 0) { cur = 1; tempStart = dates[i]; }
-                else cur++;
-                if (cur > longest) { longest = cur; bestStart = tempStart; bestEnd = dates[i]; }
-            } else {
-                cur = 0;
-            }
+            if (cur === 0) tempStart = dates[i];
+            const diff = i > 0 ? dateDiffDays(dates[i], dates[i - 1]) : 1;
+            if (diff > maxGap && cur > 0) { cur = 1; tempStart = dates[i]; }
+            else cur++;
+            if (cur > longest) { longest = cur; bestStart = tempStart; bestEnd = dates[i]; }
         }
         if (longest > 1) result.push({ name: item, streak: longest, from: bestStart, to: bestEnd });
     });
@@ -780,10 +838,7 @@ function _calcItemStreaks(data, keyFn, topN) {
 
 // Longest GAP (consecutive listening days WITHOUT each item) for top items
 export function calculateItemGapStreaks(data, keyFn, topN = 15) {
-    // Get all days in the full range
-    const allDaySet = new Set(data.map(d => d.date));
-    const allDates = [...allDaySet].sort();
-    if (!allDates.length) return [];
+    if (!data.length) return [];
 
     // Build map: date -> Set of items
     const byDate = {};
@@ -801,22 +856,19 @@ export function calculateItemGapStreaks(data, keyFn, topN = 15) {
 
     const result = [];
     topItems.forEach(item => {
-        // Find first and last day the item was heard to bound the gap search
-        const activeDays = allDates.filter(d => byDate[d] && byDate[d].has(item));
+        const activeDays = Object.keys(byDate).filter(date => byDate[date].has(item)).sort();
         if (activeDays.length < 2) return;
-        const firstDay = activeDays[0];
-        const lastDay = activeDays[activeDays.length - 1];
-        const boundedDates = allDates.filter(d => d >= firstDay && d <= lastDay);
-
-        let longest = 0, cur = 0, tempStart = null, bestStart = null, bestEnd = null;
-        for (let i = 0; i < boundedDates.length; i++) {
-            const has = byDate[boundedDates[i]] && byDate[boundedDates[i]].has(item);
-            if (!has) {
-                if (cur === 0) tempStart = boundedDates[i];
-                cur++;
-                if (cur > longest) { longest = cur; bestStart = tempStart; bestEnd = boundedDates[i]; }
-            } else {
-                cur = 0;
+        let longest = 0;
+        let bestStart = null;
+        let bestEnd = null;
+        for (let i = 1; i < activeDays.length; i++) {
+            const firstDayNumber = dateKeyToDayNumber(activeDays[i - 1]);
+            const secondDayNumber = dateKeyToDayNumber(activeDays[i]);
+            const gap = secondDayNumber - firstDayNumber - 1;
+            if (gap > longest) {
+                longest = gap;
+                bestStart = new Date((firstDayNumber + 1) * 86400000).toISOString().slice(0, 10);
+                bestEnd = new Date((secondDayNumber - 1) * 86400000).toISOString().slice(0, 10);
             }
         }
         if (longest > 0) result.push({ name: item, gap: longest, from: bestStart, to: bestEnd });
@@ -958,15 +1010,17 @@ export function calculateDeepInsights(data) {
         .slice(0, 10);
 
     // 7. Discovery rate: new artists per month
-    const monthsSorted = [...new Set(music.map(d => `${d.year}-${String(d.month + 1).padStart(2, '0')}`))].sort();
+    const artistsByMonth = {};
+    music.forEach(d => {
+        const month = `${d.year}-${String(d.month + 1).padStart(2, '0')}`;
+        if (!artistsByMonth[month]) artistsByMonth[month] = new Set();
+        if (d.artistName) artistsByMonth[month].add(d.artistName);
+    });
+    const monthsSorted = Object.keys(artistsByMonth).sort();
     const seenArtists = new Set();
     const discoveryByMonth = monthsSorted.map(m => {
-        const [y, mo] = m.split('-').map(Number);
-        const monthArtists = new Set(
-            music.filter(d => d.year === y && d.month === mo - 1).map(d => d.artistName).filter(Boolean)
-        );
         let newCount = 0;
-        monthArtists.forEach(a => { if (!seenArtists.has(a)) { seenArtists.add(a); newCount++; } });
+        artistsByMonth[m].forEach(a => { if (!seenArtists.has(a)) { seenArtists.add(a); newCount++; } });
         return { month: m, newArtists: newCount };
     });
 
@@ -1497,12 +1551,11 @@ function calculateStreaksFromDateSet(dateSet) {
 
     let longest = 1;
     let currentRun = 1;
+    const maxGap = Math.max(1, _cfg.streakGapDays);
 
     for (let i = 1; i < dates.length; i++) {
-        const prev = new Date(dates[i - 1]);
-        const cur = new Date(dates[i]);
-        const diffDays = Math.round((cur - prev) / 86400000);
-        if (diffDays === 1) {
+        const diffDays = dateDiffDays(dates[i], dates[i - 1]);
+        if (diffDays <= maxGap) {
             currentRun += 1;
             if (currentRun > longest) longest = currentRun;
         } else {
@@ -1512,19 +1565,13 @@ function calculateStreaksFromDateSet(dateSet) {
 
     let trailing = 1;
     for (let i = dates.length - 1; i > 0; i--) {
-        const cur = new Date(dates[i]);
-        const prev = new Date(dates[i - 1]);
-        const diffDays = Math.round((cur - prev) / 86400000);
-        if (diffDays === 1) trailing += 1;
+        const diffDays = dateDiffDays(dates[i], dates[i - 1]);
+        if (diffDays <= maxGap) trailing += 1;
         else break;
     }
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const lastDate = new Date(dates[dates.length - 1]);
-    lastDate.setHours(0, 0, 0, 0);
-    const gap = Math.round((today - lastDate) / 86400000);
-    const current = gap <= 1 ? trailing : 0;
+    const gap = dateDiffDays(formatLocalDate(new Date()), dates[dates.length - 1]);
+    const current = gap <= maxGap ? trailing : 0;
 
     return { longest, current };
 }
@@ -1899,13 +1946,7 @@ export function calculateTrackDetail(trackName, artistName, fullData) {
     const monthlyTimeline = Object.entries(byMonth).sort((a, b) => a[0].localeCompare(b[0])).map(([m, plays]) => ({ month: m, plays }));
 
     // Streak
-    const dateSet = new Set(d.map(e => e.date));
-    const dates = [...dateSet].sort();
-    let maxStreak = 1, cur = 1;
-    for (let i = 1; i < dates.length; i++) {
-        const diff = (new Date(dates[i]) - new Date(dates[i - 1])) / 86400000;
-        if (diff === 1) { cur++; maxStreak = Math.max(maxStreak, cur); } else cur = 1;
-    }
+    const maxStreak = countLongestStreak([...new Set(d.map(e => e.date))].sort());
 
     // Recent plays
     const recent = sorted.slice(-20).reverse().map(e => ({
@@ -1994,13 +2035,7 @@ export function calculateArtistDetail(artistName, fullData) {
     const monthlyTimeline = Object.entries(byMonth).sort((a, b) => a[0].localeCompare(b[0])).map(([m, mins]) => ({ month: m, minutes: Math.round(mins) }));
 
     // Streak
-    const dateSet = new Set(d.map(e => e.date));
-    const dates = [...dateSet].sort();
-    let maxStreak = 1, cur = 1;
-    for (let i = 1; i < dates.length; i++) {
-        const diff = (new Date(dates[i]) - new Date(dates[i - 1])) / 86400000;
-        if (diff === 1) { cur++; maxStreak = Math.max(maxStreak, cur); } else cur = 1;
-    }
+    const maxStreak = countLongestStreak([...new Set(d.map(e => e.date))].sort());
 
     return {
         type: 'artist',
@@ -2169,12 +2204,12 @@ export function calculateWrappedStats(year, fullData) {
     if (!yearData.length) return null;
 
     const prevData = fullData.filter(d => d.year < year && !d.isPodcast);
-    const prevTracks = new Set(prevData.map(d => d.trackName).filter(Boolean));
+    const prevTracks = new Set(prevData.filter(d => d.trackName).map(d => JSON.stringify([d.trackName, d.artistName])));
     const prevArtists = new Set(prevData.map(d => d.artistName).filter(Boolean));
 
-    const uniqueTracks = new Set(yearData.map(d => d.trackName));
-    const uniqueArtists = new Set(yearData.map(d => d.artistName));
-    const uniqueAlbums = new Set(yearData.map(d => `${d.albumName}--${d.artistName}`));
+    const uniqueTracks = new Set(yearData.map(d => JSON.stringify([d.trackName, d.artistName])));
+    const uniqueArtists = new Set(yearData.map(d => d.artistName).filter(Boolean));
+    const uniqueAlbums = new Set(yearData.filter(d => d.albumName).map(d => JSON.stringify([d.albumName, d.artistName])));
 
     const isFirst = prevArtists.size === 0;
     const newTracks = isFirst ? uniqueTracks.size : [...uniqueTracks].filter(t => !prevTracks.has(t)).length;
@@ -2210,17 +2245,7 @@ export function calculateWrappedStats(year, fullData) {
 
     // Longest daily streak inside selected year
     const uniqueDates = [...new Set(yearData.map(d => d.date))].sort();
-    let longestStreak = uniqueDates.length ? 1 : 0;
-    let current = uniqueDates.length ? 1 : 0;
-    for (let i = 1; i < uniqueDates.length; i++) {
-        const diff = (new Date(uniqueDates[i]) - new Date(uniqueDates[i - 1])) / 86400000;
-        if (diff === 1) {
-            current += 1;
-            if (current > longestStreak) longestStreak = current;
-        } else {
-            current = 1;
-        }
-    }
+    const longestStreak = countLongestStreak(uniqueDates);
 
     // Compare with previous year
     const prevYearData = fullData.filter(d => d.year === (year - 1) && !d.isPodcast && d.trackName);

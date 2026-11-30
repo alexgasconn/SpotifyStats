@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDate, formatDateTime, parseDateInput } from '../js/utils.js';
+import { escAttr, formatDate, formatDateTime, parseDateInput } from '../js/utils.js';
 
 test('dates use dd/mm/yyyy regardless of input representation', () => {
     assert.equal(formatDate('2025-01-02'), '02/01/2025');
@@ -14,4 +14,12 @@ test('date filters parse valid dd/mm/yyyy and reject impossible dates', () => {
     assert.equal(parseDateInput('29/02/2025'), null);
     assert.equal(parseDateInput('31/04/2025'), null);
     assert.equal(parseDateInput(''), '');
+});
+
+test('attribute escaping preserves entity-like text without allowing HTML injection', () => {
+    const value = 'A &quot; & <tag> "song"';
+    assert.equal(
+        escAttr(value),
+        'A &amp;quot; &amp; &lt;tag&gt; &quot;song&quot;'
+    );
 });

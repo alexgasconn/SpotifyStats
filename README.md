@@ -60,6 +60,8 @@ Spotify exports are raw JSON event streams that are difficult to inspect at scal
 
 The main product is a browser-based static app. Data processing happens in-memory in the client, so uploads are not transmitted to a backend service.
 
+The upload screen also includes **Demo mode**. It loads `demo/spotify-demo.zip`, a deterministic synthetic Spotify-style archive derived from aggregate month, hour, duration, and podcast-share patterns. Real artist, track, country, and timestamp identities are not included, and Taylor Swift was excluded before the aggregate distribution was created.
+
 A secondary Streamlit script (`app.py`) exists as an alternative/prototype workflow.
 
 ---
@@ -94,13 +96,14 @@ The pipeline maps each record into a canonical event object with fields includin
 ### Input assumptions
 
 - JSON files contain Spotify event objects with `ts` and play duration information
-- corrupted JSON or invalid timestamps are dropped
+- malformed entries and invalid timestamps are dropped individually
+- malformed JSON files or non-array payloads abort processing with a clear error
 - entries below configured minimum play time are discarded
 
 ### Not used in primary runtime
 
 - No GPX, CSV, or external APIs are required for the browser dashboard
-- Optional external script in `index.html` references Crazy Egg (analytics script)
+- The app has no analytics/tracking script; third-party CDNs provide runtime libraries only
 
 ---
 
@@ -176,7 +179,8 @@ This project follows a clear in-browser ETL pattern.
 
 - opens ZIP with JSZip
 - scans entries for supported Spotify history filename patterns
-- parses each JSON payload and concatenates arrays
+- parses and normalizes one history file at a time, avoiding a concatenated raw copy
+- retains valid short plays separately for forecasting
 
 ### 2. Cleaning
 
@@ -251,7 +255,7 @@ Read from upload settings and injected into store config:
 
 ### Filter processing
 
-`applyFilters` in `main.js` performs deterministic predicate filtering and then triggers full rerender of dependent tabs.
+`applyFilters` in `main.js` performs deterministic predicate filtering and rerenders only the active tab. Other expensive tabs render lazily when opened.
 
 ### UX controls around filters
 
@@ -939,13 +943,13 @@ Very large history exports can increase:
 
 - Core analytics processing is client-side and local in browser memory.
 - Uploaded ZIP contents are not sent to an app backend by this project.
-- `index.html` includes an external Crazy Egg script tag; if strict local privacy is required, remove that script reference.
+- `index.html` contains no analytics/tracking script. Spotify history remains in browser memory and is never uploaded.
 
 ---
 
 ## Future Improvements
 
-1. Add automated unit/integration tests for `store.js` analytics functions.
+1. Expand integration coverage for upload-to-dashboard and browser smoke scenarios.
 2. Introduce typed schema validation for Spotify event payloads.
 3. Move heavy transforms to Web Workers for large datasets.
 4. Add snapshot/export for dashboard state and reproducible analysis configs.

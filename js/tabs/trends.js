@@ -55,7 +55,7 @@ function renderTrendsInsights(data) {
 
     // Season leader
     const seasons = store.calculateSeasonDistribution(data);
-    const topSeason = seasons.sort((a, b) => b.minutes - a.minutes)[0];
+    const topSeason = seasons.reduce((best, season) => !best || season.value > best.value ? season : best, null);
 
     // Average session length (quick estimate: avg plays per active day)
     const dayPlays = {};

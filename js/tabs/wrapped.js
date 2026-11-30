@@ -33,7 +33,7 @@ export function renderWrappedContent() {
     const rankList = (items, type, metric) => {
         const max = Math.max(...items.map(item => item[metric]), 1);
         return `<ol class="wc-ranking wc-${type}-ranking">${items.map((item, index) => `
-            <li><button type="button" class="wc-rank-button" data-detail-type="${type}" data-detail-name="${esc(item.name)}" data-detail-extra="${esc(item.artistName || '')}">
+            <li><button type="button" class="wc-rank-button" data-detail-type="${type}" data-detail-name="${esc(item.name)}" data-detail-extra="${esc(item.artistName)}">
                 <span class="wc-rank">${String(index + 1).padStart(2, '0')}</span>
                 <span class="wc-rank-info"><strong>${esc(item.name)}</strong><small>${type === 'artist' ? `${number(item.plays)} plays` : type === 'podcast' ? `${number(item.minutes)} min listened` : esc(item.artistName || '')}</small>
                     <span class="wc-rank-track"><span style="width:${Math.round(item[metric] / max * 100)}%"></span></span>

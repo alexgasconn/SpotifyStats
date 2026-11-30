@@ -1,7 +1,7 @@
 // js/tabs/deepdive.js — Deep Insights tab with listening chains
 
 import * as store from '../store.js';
-import { esc } from '../utils.js';
+import { esc, escAttr } from '../utils.js';
 import { formatDate } from '../utils.js';
 import { openDetail } from '../detail.js';
 
@@ -50,7 +50,7 @@ export function renderDeepDiveTab() {
             <p class="insight-desc">Artists you've listened to across the most different years.</p>
             <ul class="insight-list">
                 ${ins.loyalArtists.slice(0, 10).map((a, i) => `
-                    <li data-detail-type="artist" data-detail-name="${a.artist.replace(/"/g, '&quot;')}">
+                    <li data-detail-type="artist" data-detail-name="${escAttr(a.artist)}">
                         <span class="il-rank">${i + 1}</span><span class="il-name">${esc(a.artist)}</span><span class="il-val">${a.years} years</span>
                     </li>`).join('')}
             </ul>
@@ -62,7 +62,7 @@ export function renderDeepDiveTab() {
             <p class="insight-desc">Tracks you play often in short bursts — your real favourites.</p>
             <ul class="insight-list">
                 ${ins.hiddenGems.slice(0, 10).map((t, i) => `
-                    <li data-detail-type="track" data-detail-name="${t.name.replace(/"/g, '&quot;')}" data-detail-extra="${(t.artist || '').replace(/"/g, '&quot;')}">
+                    <li data-detail-type="track" data-detail-name="${escAttr(t.name)}" data-detail-extra="${escAttr(t.artist)}">
                         <span class="il-rank">${i + 1}</span><span class="il-name">${esc(t.name)}</span><span class="il-val">${t.plays} plays</span>
                     </li>`).join('')}
             </ul>
@@ -74,7 +74,7 @@ export function renderDeepDiveTab() {
             <p class="insight-desc">You keep playing these but rarely finish them.</p>
             <ul class="insight-list">
                 ${ins.abandonedTracks.slice(0, 10).map((t, i) => `
-                    <li data-detail-type="track" data-detail-name="${t.name.replace(/"/g, '&quot;')}" data-detail-extra="${(t.artist || '').replace(/"/g, '&quot;')}">
+                    <li data-detail-type="track" data-detail-name="${escAttr(t.name)}" data-detail-extra="${escAttr(t.artist)}">
                         <span class="il-rank">${i + 1}</span><span class="il-name">${esc(t.name)}</span><span class="il-val">${t.skipRate}% skipped · ${t.plays} plays</span>
                     </li>`).join('')}
                 ${ins.abandonedTracks.length ? '' : '<li>No qualifying tracks</li>'}
@@ -87,7 +87,7 @@ export function renderDeepDiveTab() {
             <p class="insight-desc">Songs you played 3+ times in a single day.</p>
             <ul class="insight-list">
                 ${ins.replayKings.slice(0, 10).map((r, i) => `
-                    <li data-detail-type="track" data-detail-name="${r.track.replace(/"/g, '&quot;')}" data-detail-extra="${(r.artist || '').replace(/"/g, '&quot;')}">
+                    <li data-detail-type="track" data-detail-name="${escAttr(r.track)}" data-detail-extra="${escAttr(r.artist)}">
                         <span class="il-rank">${i + 1}</span><span class="il-name">${esc(r.track)}</span><span class="il-val">${r.count}x on ${formatDate(r.date)}</span>
                     </li>`).join('')}
             </ul>
@@ -154,10 +154,10 @@ function buildChainSection(title, description, chains, type) {
             <p class="insight-desc">${description}</p>
             <div class="chain-list">
                 ${chains.slice(0, 15).map((c, i) => {
-        const fromAttr = (c.from || '').replace(/"/g, '&quot;');
-        const toAttr = (c.to || '').replace(/"/g, '&quot;');
-        const fromExtra = (c.fromArtist || '').replace(/"/g, '&quot;');
-        const toExtra = (c.toArtist || '').replace(/"/g, '&quot;');
+        const fromAttr = escAttr(c.from);
+        const toAttr = escAttr(c.to);
+        const fromExtra = escAttr(c.fromArtist);
+        const toExtra = escAttr(c.toArtist);
 
         return `<div class="chain-item">
                         <span class="chain-rank">${i + 1}</span>
@@ -294,7 +294,7 @@ function buildSessionPatterns(sessions) {
             <p class="insight-desc">Tracks you most often start your listening sessions with.</p>
             <ul class="insight-list">
                 ${topStarters.map((s, i) => `
-                    <li data-detail-type="track" data-detail-name="${(s.track || '').replace(/"/g, '&quot;')}" data-detail-extra="${(s.artist || '').replace(/"/g, '&quot;')}">
+                    <li data-detail-type="track" data-detail-name="${escAttr(s.track)}" data-detail-extra="${escAttr(s.artist)}">
                         <span class="il-rank">${i + 1}</span>
                         <span class="il-name">${esc(s.track)}</span>
                         <span class="il-val">${s.count}x</span>
@@ -307,7 +307,7 @@ function buildSessionPatterns(sessions) {
             <p class="insight-desc">The last tracks you listen to before stopping.</p>
             <ul class="insight-list">
                 ${topClosers.map((s, i) => `
-                    <li data-detail-type="track" data-detail-name="${(s.track || '').replace(/"/g, '&quot;')}" data-detail-extra="${(s.artist || '').replace(/"/g, '&quot;')}">
+                    <li data-detail-type="track" data-detail-name="${escAttr(s.track)}" data-detail-extra="${escAttr(s.artist)}">
                         <span class="il-rank">${i + 1}</span>
                         <span class="il-name">${esc(s.track)}</span>
                         <span class="il-val">${s.count}x</span>

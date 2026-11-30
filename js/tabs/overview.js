@@ -2,7 +2,7 @@
 
 import * as store from '../store.js';
 import * as charts from '../charts.js';
-import { esc, formatDate } from '../utils.js';
+import { esc, escAttr, formatDate } from '../utils.js';
 import { openDetail } from '../detail.js';
 
 let currentTimelineUnit = 'week';
@@ -12,8 +12,19 @@ let topAlbumsN = 10;
 let tracksSortBy = 'plays';
 let artistsSortBy = 'plays';
 let albumsSortBy = 'plays';
+let configuredTopN = null;
+let configuredData = null;
 
 export function renderOverview() {
+    const nextTopN = store.getConfig().topN;
+    const fullData = window.spotifyData.full;
+    if (configuredTopN !== nextTopN || configuredData !== fullData) {
+        topTracksN = nextTopN;
+        topArtistsN = nextTopN;
+        topAlbumsN = nextTopN;
+        configuredTopN = nextTopN;
+        configuredData = fullData;
+    }
     const data = window.spotifyData.filtered;
     renderKPIs(data);
     renderFunFacts(data);
@@ -28,6 +39,10 @@ function renderKPIs(data) {
     const grid = document.getElementById('kpi-grid');
     if (!grid) return;
     const fmt = n => Number(n).toLocaleString();
+    if (!data.length) {
+        grid.innerHTML = '<div class="empty-state"><strong>No plays match the current filters.</strong><span>Reset or broaden the filters to see your overview again.</span></div>';
+        return;
+    }
 
     // Extra computed KPIs
     const music = data.filter(d => !d.isPodcast && d.trackName);
@@ -135,14 +150,14 @@ function renderTopListInto(containerId, items, type, sortBy) {
         const pct = Math.round((item[sortBy] / maxVal) * 100);
         let sub = '';
         if (type === 'track' || type === 'album') sub = item.artistName || '';
-        const nameAttr = item.name.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-        const extraAttr = (type !== 'artist' ? (item.artistName || '') : '').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-        return `<div class="top-item" data-type="${type}" data-name="${nameAttr}" data-extra="${extraAttr}" title="Click to explore ${item.name}">
+        const nameAttr = escAttr(item.name);
+        const extraAttr = escAttr(type !== 'artist' ? (item.artistName || '') : '');
+        return `<button type="button" class="top-item" data-type="${type}" data-name="${nameAttr}" data-extra="${extraAttr}" title="Click to explore ${nameAttr}">
             <span class="rank">${i + 1}</span>
             <div class="item-details"><div class="item-name">${esc(item.name)}</div>${sub ? `<div class="item-sub">${esc(sub)}</div>` : ''}</div>
             <div class="item-bar-wrap"><div class="item-bar" style="width:${pct}%"></div></div>
             <div class="item-metrics"><div class="item-metric-main">${mainVal}</div><div class="item-metric-sub">${subVal}</div></div>
-        </div>`;
+        </button>`;
     }).join('');
     el.querySelectorAll('.top-item').forEach(row => {
         row.addEventListener('click', () => openDetail(row.dataset.name, row.dataset.type, row.dataset.extra, window.spotifyData.full));
@@ -181,8 +196,12 @@ function setupTopNControls() {
 function setupTopNFor(tableId, onChange) {
     const card = document.getElementById(tableId)?.closest('.chart-container');
     if (!card) return;
+    const activeN = tableId === 'top-tracks-table' ? topTracksN
+        : tableId === 'top-artists-table' ? topArtistsN
+            : topAlbumsN;
     card.querySelectorAll('.top-n-btn').forEach(btn => { const c = btn.cloneNode(true); btn.replaceWith(c); });
     card.querySelectorAll('.top-n-btn').forEach(btn => {
+        btn.classList.toggle('active', Number.parseInt(btn.dataset.n, 10) === activeN);
         btn.addEventListener('click', () => {
             card.querySelectorAll('.top-n-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');

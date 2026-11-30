@@ -1,7 +1,8 @@
 ﻿// js/tabs/podcasts.js — Enhanced Podcasts tab
 
 import { openDetail } from '../detail.js';
-import { formatDate } from '../utils.js';
+import { esc, escAttr, formatDate } from '../utils.js';
+import { getConfig } from '../store.js';
 
 if (typeof ChartDataLabels !== 'undefined') Chart.register(ChartDataLabels);
 
@@ -22,9 +23,6 @@ const fmtTime = (totalMinutes) => {
     return h > 0 ? `${h}h ${m}m` : `${m}m`;
 };
 const trunc = (str, len) => (!str ? '' : str.length > len ? str.substring(0, len) + '...' : str);
-const esc = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const escAttr = (str) => String(str || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-
 const fmtLocalDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const parseLocalDate = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
 
@@ -81,9 +79,14 @@ function analyzePodcasts(fullData) {
     // Streaks
     const dates = [...dateSet].sort();
     let longestStreak = dates.length ? 1 : 0, curStreak = dates.length ? 1 : 0;
+    const dayNumber = key => {
+        const [year, month, day] = key.split('-').map(Number);
+        return Date.UTC(year, month - 1, day) / 86400000;
+    };
+    const maxGap = Math.max(1, getConfig().streakGapDays);
     for (let i = 1; i < dates.length; i++) {
-        const diff = (new Date(dates[i]) - new Date(dates[i - 1])) / 86400000;
-        if (diff === 1) { curStreak++; if (curStreak > longestStreak) longestStreak = curStreak; } else curStreak = 1;
+        const diff = dayNumber(dates[i]) - dayNumber(dates[i - 1]);
+        if (diff <= maxGap) { curStreak++; if (curStreak > longestStreak) longestStreak = curStreak; } else curStreak = 1;
     }
 
     const topHour = hourly.indexOf(Math.max(...hourly));

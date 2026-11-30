@@ -1,7 +1,7 @@
 // js/tabs/explorer.js — Enhanced Explorer tab with sessions, stats & advanced table
 
 import * as store from '../store.js';
-import { esc, formatDate, formatDateTime, parseDateInput } from '../utils.js';
+import { esc, escAttr, formatDate, formatDateTime, parseDateInput } from '../utils.js';
 import { openDetail } from '../detail.js';
 
 let explorerData = [];
@@ -210,7 +210,7 @@ function buildSessionList(sessions) {
 
     return sessions.map(se => {
         const trackList = se.tracks.slice(0, 8).map(t =>
-            `<span class="session-track" data-detail-type="track" data-detail-name="${(t.trackName || '').replace(/"/g, '&quot;')}" data-detail-extra="${(t.artistName || '').replace(/"/g, '&quot;')}">${esc(t.trackName)}</span>`
+            `<span class="session-track" data-detail-type="track" data-detail-name="${escAttr(t.trackName)}" data-detail-extra="${escAttr(t.artistName)}">${esc(t.trackName)}</span>`
         ).join('<span class="session-arrow">→</span>');
         const more = se.tracks.length > 8 ? `<span class="session-more">+${se.tracks.length - 8} more</span>` : '';
 
@@ -278,8 +278,8 @@ function renderDataTable() {
     const headers = `<thead><tr><th>Date & Time</th><th>Track</th><th>Artist</th><th>Album</th><th>Min</th><th>Platform</th><th>Status</th></tr></thead>`;
     const rows = slice.map(d => `<tr class="${d.skipped ? 'row-skipped' : ''}">
         <td>${formatDateTime(d.ts)}</td>
-        <td class="td-track explorer-clickable" data-detail-type="track" data-detail-name="${(d.trackName || '').replace(/"/g, '&quot;')}" data-detail-extra="${(d.artistName || '').replace(/"/g, '&quot;')}">${esc(d.trackName || '')}</td>
-        <td class="explorer-clickable" data-detail-type="artist" data-detail-name="${(d.artistName || '').replace(/"/g, '&quot;')}">${esc(d.artistName || '')}</td>
+        <td class="td-track explorer-clickable" data-detail-type="track" data-detail-name="${escAttr(d.trackName)}" data-detail-extra="${escAttr(d.artistName)}">${esc(d.trackName || '')}</td>
+        <td class="explorer-clickable" data-detail-type="artist" data-detail-name="${escAttr(d.artistName)}">${esc(d.artistName || '')}</td>
         <td>${esc(d.albumName || '')}</td>
         <td class="td-mins">${Math.round(d.durationMin * 10) / 10}</td>
         <td>${esc(d.platform || '')}</td>

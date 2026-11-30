@@ -3,13 +3,14 @@
 import * as store from './store.js';
 import { forecastPlaySeries } from './forecast.js';
 import { forecastPlaysChartConfig } from './charts.js';
-import { formatDate } from './utils.js';
+import { esc, escAttr, formatDate } from './utils.js';
 
 let detailChartInstances = {};
 let detailForecastWorker = null;
 let detailForecastSource = null;
 let detailForecastRequest = 0;
 let detailForecastContext = null;
+let detailReturnFocus = null;
 
 function createDetailChart(canvasId, config) {
     if (detailChartInstances[canvasId]) detailChartInstances[canvasId].destroy();
@@ -39,8 +40,10 @@ export function openDetail(name, type, extra, fullData) {
         delete detailChartInstances[id];
     }
     body.innerHTML = buildDetailHTML(stats);
+    detailReturnFocus = document.activeElement;
     modal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    document.getElementById('detail-close-btn')?.focus();
     setupDetailForecast(stats, fullData);
 
     // Render charts after DOM update
@@ -114,7 +117,7 @@ function buildDetailHTML(s) {
             <div class="detail-section-title">Top Tracks</div>
             <ul class="detail-list" id="detail-track-list">
                 ${s.topTracks.map((t, i) => `
-                    <li class="detail-list-item" data-type="track" data-name="${escapeAttr(t.name)}" data-extra="${escapeAttr(s.name)}">
+                    <li class="detail-list-item" data-type="track" data-name="${escAttr(t.name)}" data-extra="${escAttr(s.name)}">
                         <span class="dli-rank">${i + 1}</span>
                         <span class="dli-name">${esc(t.name)}</span>
                         <span class="dli-val">${t.plays} plays</span>
@@ -125,7 +128,7 @@ function buildDetailHTML(s) {
             <div class="detail-section-title">Top Albums</div>
             <ul class="detail-list" id="detail-album-list">
                 ${s.topAlbums.map((a, i) => `
-                    <li class="detail-list-item" data-type="album" data-name="${escapeAttr(a.name)}" data-extra="${escapeAttr(s.name)}">
+                    <li class="detail-list-item" data-type="album" data-name="${escAttr(a.name)}" data-extra="${escAttr(s.name)}">
                         <span class="dli-rank">${i + 1}</span>
                         <span class="dli-name">${esc(a.name)}</span>
                         <span class="dli-val">${a.plays} plays</span>
@@ -141,7 +144,7 @@ function buildDetailHTML(s) {
             <div class="detail-section-title">Track Breakdown</div>
             <ul class="detail-list" id="detail-track-list">
                 ${s.trackList.map((t, i) => `
-                    <li class="detail-list-item" data-type="track" data-name="${escapeAttr(t.name)}" data-extra="${escapeAttr(s.subtitle)}">
+                    <li class="detail-list-item" data-type="track" data-name="${escAttr(t.name)}" data-extra="${escAttr(s.subtitle)}">
                         <span class="dli-rank">${i + 1}</span>
                         <span class="dli-name">${esc(t.name)}</span>
                         <span class="dli-val">${t.plays} plays</span>
@@ -358,16 +361,8 @@ export function closeDetail() {
     const modal = document.getElementById('detail-modal');
     modal.classList.add('hidden');
     document.body.style.overflow = '';
+    detailReturnFocus?.focus?.();
+    detailReturnFocus = null;
     Object.values(detailChartInstances).forEach(c => c.destroy());
     detailChartInstances = {};
-}
-
-function esc(str) {
-    if (!str) return '';
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function escapeAttr(str) {
-    if (!str) return '';
-    return String(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }

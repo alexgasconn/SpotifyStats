@@ -1,7 +1,7 @@
 // js/main.js — Application bootstrap & filter management
 
-import { processSpotifyZip, setF1Weight } from './store.js';
-import { showLoading, hideLoading, setLoadingProgress, renderUI, renderStreaksTab, renderDeepDiveTab, renderF1Tab, renderExplorerTab, renderViewerTab, renderCompareTab, populateWrappedFilter, renderWrappedContent } from './ui.js';
+import { processSpotifyZip } from './store.js';
+import { showLoading, hideLoading, setLoadingProgress, renderUI, renderTrends, renderStreaksTab, renderDeepDiveTab, renderF1Tab, renderExplorerTab, renderViewerTab, renderCompareTab, populateWrappedFilter, renderWrappedContent } from './ui.js';
 import { setupGame } from './tabs/game.js';
 import * as podcasts from './tabs/podcasts.js';
 import { openDetail, closeDetail } from './detail.js';
@@ -16,6 +16,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const dashboardSection = document.getElementById('dashboard-section');
     const zipInput = document.getElementById('zip-input');
     const uploadButton = document.getElementById('upload-button');
+    const demoButton = document.getElementById('demo-button');
+    const demoModeBadge = document.getElementById('demo-mode-badge');
 
     const dateFrom = document.getElementById('date-from');
     const dateTo = document.getElementById('date-to');
@@ -42,7 +44,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const toggleFiltersBtn = document.getElementById('toggle-filters-btn');
 
     const wrappedYearFilter = document.getElementById('wrapped-year-filter');
+    const uploadError = document.getElementById('upload-error');
     const multiSelectState = new Map();
+    let activeTabId = 'overview-tab';
     const searchableFilters = [
         { key: 'artist', select: artistFilter, search: artistFilterSearch, meta: artistFilterMeta, mode: document.getElementById('artist-filter-mode') },
         { key: 'album', select: albumFilter, search: albumFilterSearch, meta: albumFilterMeta, mode: document.getElementById('album-filter-mode') },
@@ -50,9 +54,11 @@ document.addEventListener('DOMContentLoaded', () => {
         { key: 'country', select: countryFilter, search: document.getElementById('country-filter-search'), meta: document.getElementById('country-filter-meta') }
     ];
 
-    window.spotifyData = { full: [], filtered: [] };
+    window.spotifyData = { full: [], filtered: [], isDemo: false };
 
     setupSearchableMultiSelects();
+    setupTabNavigation();
+    wrappedYearFilter?.addEventListener('change', renderWrappedContent);
 
     // ── SETTINGS TOGGLE ─────────────────────────
     const settingsToggle = document.getElementById('settings-toggle');
@@ -63,6 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
     settingsToggle?.addEventListener('click', () => {
         const open = settingsGrid.classList.toggle('hidden');
         settingsToggle.classList.toggle('open', !open);
+        settingsToggle.setAttribute?.('aria-expanded', String(!open));
     });
 
     // Show/hide skip threshold row depending on skip mode
@@ -72,17 +79,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function readConfig() {
         return {
-            minPlayMs: (parseInt(document.getElementById('cfg-min-play')?.value) || 30) * 1000,
+            minPlayMs: readNumericSetting('cfg-min-play', 30, 0, 300) * 1000,
             skipMode: document.getElementById('cfg-skip-mode')?.value || 'both',
-            skipThresholdMs: (parseInt(document.getElementById('cfg-skip-threshold')?.value) || 30) * 1000,
-            topN: parseInt(document.getElementById('cfg-top-n')?.value) || 10,
-            streakGapDays: parseInt(document.getElementById('cfg-streak-gap')?.value) || 1,
+            skipThresholdMs: readNumericSetting('cfg-skip-threshold', 30, 1, 300) * 1000,
+            topN: readNumericSetting('cfg-top-n', 10, 3, 50),
+            streakGapDays: readNumericSetting('cfg-streak-gap', 1, 1, 30),
             includePodcasts: document.getElementById('cfg-podcasts')?.checked ?? true,
             includeOffline: document.getElementById('cfg-offline')?.checked ?? true,
             includeIncognito: document.getElementById('cfg-incognito')?.checked ?? false,
             mergeTrackVersions: document.getElementById('cfg-merge-track-versions')?.checked ?? false,
-            f1MinutesWeight: parseInt(document.getElementById('cfg-f1-weight')?.value) || 50,
+            f1MinutesWeight: readNumericSetting('cfg-f1-weight', 50, 0, 100),
         };
+    }
+
+    function readNumericSetting(id, fallback, min, max) {
+        const value = Number.parseInt(document.getElementById(id)?.value, 10);
+        if (!Number.isFinite(value)) return fallback;
+        return Math.max(min, Math.min(max, value));
     }
 
     // ── F1 WEIGHT SLIDER (initial settings) ────
@@ -90,21 +103,51 @@ document.addEventListener('DOMContentLoaded', () => {
     const cfgF1Plays = document.getElementById('cfg-f1-weight-plays');
     const cfgF1Minutes = document.getElementById('cfg-f1-weight-minutes');
     cfgF1Weight?.addEventListener('input', () => {
-        const v = parseInt(cfgF1Weight.value) || 50;
-        if (cfgF1Plays) cfgF1Plays.textContent = (100 - v) + '%';
-        if (cfgF1Minutes) cfgF1Minutes.textContent = v + '%';
+        const v = Number.parseInt(cfgF1Weight.value, 10);
+        const weight = Number.isFinite(v) ? v : 50;
+        if (cfgF1Plays) cfgF1Plays.textContent = (100 - weight) + '%';
+        if (cfgF1Minutes) cfgF1Minutes.textContent = weight + '%';
     });
 
     // ── UPLOAD ──────────────────────────────────
     uploadButton.addEventListener('click', () => zipInput.click());
 
-    zipInput.addEventListener('change', async (e) => {
-        const file = e.target.files[0];
+    zipInput.addEventListener('change', event => {
+        const file = event.target.files[0];
         if (!file) return;
+        return processUpload(file, false);
+    });
 
-        showLoading('Preparing your ZIP...');
-        setLoadingProgress(2, 'Preparing your ZIP...');
+    demoButton?.addEventListener('click', async () => {
+        demoButton.disabled = true;
+        if (uploadError) uploadError.textContent = '';
+        showLoading('Loading demo history...');
         try {
+            const response = await fetch('demo/spotify-demo.zip', { cache: 'no-store' });
+            if (!response.ok) throw new Error(`Demo archive could not be loaded (${response.status}).`);
+            const file = new File([await response.blob()], 'spotify-demo.zip', { type: 'application/zip' });
+            await processUpload(file, true);
+        } catch (err) {
+            console.error(err);
+            const message = err instanceof Error ? err.message : 'Unexpected demo error.';
+            if (uploadError) uploadError.textContent = `Could not load demo mode: ${message}`;
+            hideLoading();
+        } finally {
+            demoButton.disabled = false;
+        }
+    });
+
+    async function processUpload(file, isDemo) {
+        if (uploadError) uploadError.textContent = '';
+        showLoading(isDemo ? 'Preparing demo history...' : 'Preparing your ZIP...');
+        setLoadingProgress(2, isDemo ? 'Preparing demo history...' : 'Preparing your ZIP...');
+        try {
+            if (file.name && !String(file.name).toLowerCase().endsWith('.zip')) {
+                throw new Error('Choose a Spotify ZIP export file.');
+            }
+            if (file.size === 0) {
+                throw new Error('The selected ZIP file is empty.');
+            }
             const config = readConfig();
             window.spotifyConfig = config;
             const data = await processSpotifyZip(file, config, (progress, status) => {
@@ -112,6 +155,8 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             window.spotifyData.full = data;
             window.spotifyData.filtered = data;
+            window.spotifyData.isDemo = isDemo;
+            demoModeBadge?.classList.toggle('hidden', !isDemo);
             resetForecast();
 
             setLoadingProgress(88, 'Preparing filters and tabs...');
@@ -122,24 +167,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
             initDateFilters(data);
             populateDropdowns(data);
-            setupTabNavigation();
+            activeTabId = 'overview-tab';
+            activateTab(activeTabId);
             setupGame();
             populateWrappedFilter();
-            wrappedYearFilter?.addEventListener('change', renderWrappedContent);
 
-            setLoadingProgress(93, 'Rendering overview and trends...');
+            setLoadingProgress(93, 'Rendering overview...');
             await new Promise(resolve => setTimeout(resolve, 0));
-            renderUI();
+            renderActiveTab();
 
             setLoadingProgress(100, 'Done! Launching dashboard...');
 
         } catch (err) {
             console.error(err);
-            alert(`Error processing file: ${err.message}`);
+            const message = err instanceof Error ? err.message : 'Unexpected processing error.';
+            if (uploadError) uploadError.textContent = `Could not process this file: ${message}`;
+            else alert(`Error processing file: ${message}`);
         } finally {
             setTimeout(() => hideLoading(), 250);
         }
-    });
+    }
 
     // ── FILTERS ─────────────────────────────────
     applyBtn.addEventListener('click', applyFilters);
@@ -162,7 +209,8 @@ document.addEventListener('DOMContentLoaded', () => {
     resetBtn.addEventListener('click', () => {
         dashboardSection.classList.add('hidden');
         uploadSection.classList.remove('hidden');
-        window.spotifyData = { full: [], filtered: [] };
+        window.spotifyData = { full: [], filtered: [], isDemo: false };
+        demoModeBadge?.classList.add('hidden');
         resetForecast();
         zipInput.value = '';
     });
@@ -171,6 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!filtersPanel) return;
         const collapsed = filtersPanel.classList.toggle('filters-collapsed');
         toggleFiltersBtn.textContent = collapsed ? 'Show Filters' : 'Hide Filters';
+        toggleFiltersBtn.setAttribute?.('aria-expanded', String(!collapsed));
     });
 
     // ── ENTITY FILTERS TOGGLE ───────────────────
@@ -179,6 +228,7 @@ document.addEventListener('DOMContentLoaded', () => {
     toggleEntitiesBtn?.addEventListener('click', () => {
         const isCollapsed = entitiesPanel.classList.toggle('filters-entities-collapsed');
         toggleEntitiesBtn.classList.toggle('open', !isCollapsed);
+        toggleEntitiesBtn.setAttribute?.('aria-expanded', String(!isCollapsed));
     });
 
     // ── DETAIL MODAL ────────────────────────────
@@ -191,26 +241,55 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── TAB NAVIGATION ──────────────────────────
     function setupTabNavigation() {
-        document.querySelectorAll('.tab-link').forEach(link => {
+        const links = [...document.querySelectorAll('.tab-link')];
+        links.forEach((link, index) => {
             link.addEventListener('click', () => {
-                const tabId = link.dataset.tab;
-                document.querySelectorAll('.tab-link').forEach(l => l.classList.remove('active'));
-                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-                link.classList.add('active');
-                document.getElementById(tabId)?.classList.add('active');
-
-                // Lazy render tabs that are expensive
-                if (tabId === 'streaks-tab') renderStreaksTab();
-                if (tabId === 'deepdive-tab') renderDeepDiveTab();
-                if (tabId === 'f1-tab') renderF1Tab();
-                if (tabId === 'explorer-tab') renderExplorerTab(window.spotifyData.filtered);
-                if (tabId === 'viewer-tab') renderViewerTab();
-                if (tabId === 'compare-tab') renderCompareTab();
-                if (tabId === 'calendar-tab') renderCalendarTab();
-                if (tabId === 'forecast-tab') renderForecastTab();
-                if (tabId === 'podcast-tab') podcasts.renderPodcastUI(window.spotifyData.filtered);
+                activeTabId = link.dataset.tab;
+                activateTab(activeTabId);
+                renderActiveTab();
+            });
+            link.addEventListener('keydown', event => {
+                let nextIndex = index;
+                if (event.key === 'ArrowRight') nextIndex = (index + 1) % links.length;
+                else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + links.length) % links.length;
+                else if (event.key === 'Home') nextIndex = 0;
+                else if (event.key === 'End') nextIndex = links.length - 1;
+                else return;
+                event.preventDefault();
+                links[nextIndex].click?.();
+                links[nextIndex].focus?.();
             });
         });
+    }
+
+    function activateTab(tabId) {
+        document.querySelectorAll('.tab-link').forEach(link => {
+            const active = link.dataset.tab === tabId;
+            link.classList.toggle('active', active);
+            link.setAttribute?.('aria-selected', String(active));
+            link.tabIndex = active ? 0 : -1;
+        });
+        document.querySelectorAll('.tab-content').forEach(content => {
+            const active = content.id === tabId;
+            content.classList.toggle('active', active);
+            content.setAttribute?.('aria-hidden', String(!active));
+        });
+    }
+
+    function renderActiveTab() {
+        const data = window.spotifyData.filtered;
+        if (activeTabId === 'overview-tab') renderUI();
+        if (activeTabId === 'trends-tab') renderTrends(data);
+        if (activeTabId === 'wrapped-tab') renderWrappedContent();
+        if (activeTabId === 'streaks-tab') renderStreaksTab();
+        if (activeTabId === 'deepdive-tab') renderDeepDiveTab();
+        if (activeTabId === 'f1-tab') renderF1Tab();
+        if (activeTabId === 'explorer-tab') renderExplorerTab(data);
+        if (activeTabId === 'viewer-tab') renderViewerTab();
+        if (activeTabId === 'compare-tab') renderCompareTab();
+        if (activeTabId === 'calendar-tab') renderCalendarTab();
+        if (activeTabId === 'forecast-tab') renderForecastTab();
+        if (activeTabId === 'podcast-tab') podcasts.renderPodcastUI(data);
     }
 
     // ── DATE FILTER INIT ────────────────────────
@@ -284,68 +363,71 @@ document.addEventListener('DOMContentLoaded', () => {
             (from === null ? dateFrom : dateTo).reportValidity();
             return;
         }
+        if (from && to && from > to) {
+            dateFrom.setCustomValidity('The start date cannot be after the end date.');
+            dateFrom.reportValidity();
+            return;
+        }
+        dateFrom.setCustomValidity('');
         showLoading('Applying filters...');
 
         setTimeout(() => {
-            const year = yearFilter.value;
-            const season = seasonFilter.value;
-            const artists = getSearchableMultiSelectValues(artistFilter);
-            const albums = getSearchableMultiSelectValues(albumFilter);
-            const tracks = getSearchableMultiSelectValues(trackFilter);
-            const entityFilters = searchableFilters.filter(config => config.mode).map(config => ({
-                field: { artist: 'artistName', album: 'albumName', track: 'trackName' }[config.key],
-                selected: new Set(getSearchableMultiSelectValues(config.select)),
-                exclude: config.mode.value === 'exclude'
-            }));
-            const platform = platformFilter.value;
-            const countries = new Set(getSearchableMultiSelectValues(countryFilter));
-            const timeOfDay = timeOfDayFilter.value;
-            const skipMode = skipFilter.value;
+            try {
+                const year = yearFilter.value;
+                const season = seasonFilter.value;
+                const artists = getSearchableMultiSelectValues(artistFilter);
+                const albums = getSearchableMultiSelectValues(albumFilter);
+                const tracks = getSearchableMultiSelectValues(trackFilter);
+                const entityFilters = searchableFilters.filter(config => config.mode).map(config => ({
+                    field: { artist: 'artistName', album: 'albumName', track: 'trackName' }[config.key],
+                    selected: new Set(getSearchableMultiSelectValues(config.select)),
+                    exclude: config.mode.value === 'exclude'
+                }));
+                const platform = platformFilter.value;
+                const countries = new Set(getSearchableMultiSelectValues(countryFilter));
+                const timeOfDay = timeOfDayFilter.value;
+                const skipMode = skipFilter.value;
 
-            window.spotifyData.filtered = window.spotifyData.full.filter(d => {
-                if (from && d.date < from) return false;
-                if (to && d.date > to) return false;
-                if (year && String(d.year) !== String(year)) return false;
-                if (season && d.season !== season) return false;
-                for (const filter of entityFilters) {
-                    if (filter.selected.size && filter.selected.has(d[filter.field]) === filter.exclude) return false;
-                }
-                if (platform && d.platform !== platform) return false;
-                if (countries.size && !countries.has(d.country)) return false;
-                if (timeOfDay && d.timeOfDay !== timeOfDay) return false;
-                if (skipMode === 'completed' && d.skipped) return false;
-                if (skipMode === 'skipped' && !d.skipped) return false;
-                return true;
-            });
+                window.spotifyData.filtered = window.spotifyData.full.filter(d => {
+                    if (from && d.date < from) return false;
+                    if (to && d.date > to) return false;
+                    if (year && String(d.year) !== String(year)) return false;
+                    if (season && d.season !== season) return false;
+                    for (const filter of entityFilters) {
+                        if (filter.selected.size && filter.selected.has(d[filter.field]) === filter.exclude) return false;
+                    }
+                    if (platform && d.platform !== platform) return false;
+                    if (countries.size && !countries.has(d.country)) return false;
+                    if (timeOfDay && d.timeOfDay !== timeOfDay) return false;
+                    if (skipMode === 'completed' && d.skipped) return false;
+                    if (skipMode === 'skipped' && !d.skipped) return false;
+                    return true;
+                });
 
-            // Format for display in pills
-            const entityLabel = (key, values) => {
-                const label = summarizeSelectedItems(values);
-                const config = searchableFilters.find(config => config.key === key);
-                return label && config.mode.value === 'exclude' ? `All except ${label}` : label;
-            };
-            const artistLabel = entityLabel('artist', artists);
-            const albumLabel = entityLabel('album', albums);
-            const trackLabel = entityLabel('track', tracks);
+                const entityLabel = (key, values) => {
+                    const label = summarizeSelectedItems(values);
+                    const config = searchableFilters.find(config => config.key === key);
+                    return label && config.mode.value === 'exclude' ? `All except ${label}` : label;
+                };
+                const artistLabel = entityLabel('artist', artists);
+                const albumLabel = entityLabel('album', albums);
+                const trackLabel = entityLabel('track', tracks);
 
-            renderFilterPills({
-                from: formatDate(from), to: formatDate(to), year, season,
-                artist: artistLabel || null,
-                album: albumLabel || null,
-                track: trackLabel || null,
-                platform, country: summarizeSelectedItems([...countries]), timeOfDay, skipMode
-            });
+                renderFilterPills({
+                    from: formatDate(from), to: formatDate(to), year, season,
+                    artist: artistLabel || null,
+                    album: albumLabel || null,
+                    track: trackLabel || null,
+                    platform, country: summarizeSelectedItems([...countries]), timeOfDay, skipMode
+                });
 
-            renderUI();
-            renderStreaksTab();
-            renderDeepDiveTab();
-            renderF1Tab();
-            renderExplorerTab(window.spotifyData.filtered);
-            renderViewerTab();
-            renderCompareTab();
-            podcasts.renderPodcastUI(window.spotifyData.filtered);
-
-            hideLoading();
+                renderActiveTab();
+            } catch (error) {
+                console.error(error);
+                alert(`Could not apply filters: ${error instanceof Error ? error.message : 'Unexpected error.'}`);
+            } finally {
+                hideLoading();
+            }
         }, 50);
     }
 
@@ -366,7 +448,7 @@ document.addEventListener('DOMContentLoaded', () => {
         container.innerHTML = active.map(([k, v]) => `
             <span class="filter-pill">
                 ${labelMap[k] || k}: <strong>${escText(v)}</strong>
-                <button data-key="${k}" title="Remove filter">x</button>
+                <button type="button" data-key="${k}" aria-label="Remove ${escText(labelMap[k] || k)} filter" title="Remove filter">x</button>
             </span>
         `).join('');
 

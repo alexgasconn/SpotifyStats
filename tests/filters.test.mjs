@@ -34,7 +34,7 @@ class Element {
         this.options = [...value.matchAll(/<option value="([^"]*)"([^>]*)>(.*?)<\/option>/gs)].map(([, value, attrs, label]) => ({
             value: decode(value), label: decode(label), selected: attrs.includes(' selected'), disabled: attrs.includes(' disabled')
         }));
-        this.buttons = [...value.matchAll(/<button data-key="([^"]*)"/g)].map(([, key]) => {
+        this.buttons = [...value.matchAll(/<button\b[^>]*data-key="([^"]*)"[^>]*>/g)].map(([, key]) => {
             const button = new Element('');
             button.dataset.key = key;
             return button;
@@ -73,25 +73,29 @@ async function dashboard(data = history) {
         setTimeout: callback => callback(),
         processSpotifyZip: async () => data
     };
+    const renders = {};
     for (const name of [
-        'setF1Weight', 'showLoading', 'hideLoading', 'setLoadingProgress', 'renderUI', 'renderStreaksTab',
+        'setF1Weight', 'showLoading', 'hideLoading', 'setLoadingProgress', 'renderUI', 'renderTrends', 'renderStreaksTab',
         'renderDeepDiveTab', 'renderF1Tab', 'renderExplorerTab', 'renderViewerTab', 'renderCompareTab',
         'populateWrappedFilter', 'renderWrappedContent', 'setupGame', 'openDetail', 'closeDetail',
         'renderCalendarTab', 'renderForecastTab', 'resetForecast'
-    ]) context[name] = () => { };
+    ]) context[name] = () => { renders[name] = (renders[name] || 0) + 1; };
     context.podcasts = { renderPodcastUI() { } };
     context.alert = message => { throw new Error(message); };
     vm.runInNewContext(mainSource, context);
 
     const get = id => elements.get(id);
+    let latestConfig = null;
     async function upload(nextData) {
-        context.processSpotifyZip = async () => nextData;
+        context.processSpotifyZip = async (_file, config) => { latestConfig = config; return nextData; };
         get('zip-input').files = [{}];
         await get('zip-input').fire('change');
     }
     await upload(data);
     return {
         get, upload,
+        renders,
+        config: () => latestConfig,
         ids: () => Array.from(context.window.spotifyData.filtered, row => row.id),
         apply: () => get('apply-filter-btn').fire('click'),
         select(key, values) {
@@ -144,6 +148,37 @@ test('global date filters display and accept dd/mm/yyyy while validating impossi
     app.apply();
     assert.deepEqual(app.ids(), [2]);
     assert.match(app.get('date-from').validationMessage, /dd\/mm\/yyyy/);
+});
+
+test('global date filters reject reversed ranges without changing data', async () => {
+    const data = [
+        { ...entry(1, 'ES', 'A', 'One', 'First'), date: '2025-01-01' },
+        { ...entry(2, 'FR', 'A', 'Two', 'Second'), date: '2025-01-02' }
+    ];
+    const app = await dashboard(data);
+    app.get('date-from').value = '02/01/2025';
+    app.get('date-to').value = '01/01/2025';
+    app.apply();
+    assert.deepEqual(app.ids(), [1, 2]);
+    assert.match(app.get('date-from').validationMessage, /cannot be after/);
+});
+
+test('filter application rerenders only the active tab and preserves zero-valued settings', async () => {
+    const app = await dashboard();
+    for (const key of Object.keys(app.renders)) app.renders[key] = 0;
+    app.apply();
+    assert.equal(app.renders.renderUI, 1);
+    assert.equal(app.renders.renderStreaksTab || 0, 0);
+    assert.equal(app.renders.renderDeepDiveTab || 0, 0);
+    assert.equal(app.renders.renderExplorerTab || 0, 0);
+
+    app.get('cfg-min-play').value = '0';
+    app.get('cfg-f1-weight').value = '0';
+    app.get('cfg-streak-gap').value = '2';
+    await app.upload(history);
+    assert.equal(app.config().minPlayMs, 0);
+    assert.equal(app.config().f1MinutesWeight, 0);
+    assert.equal(app.config().streakGapDays, 2);
 });
 
 for (const [key, value, included, excluded] of [

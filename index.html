@@ -4,6 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Private, client-side analysis of your Spotify Extended Streaming History.">
+    <meta name="referrer" content="same-origin">
     <title>Spotify Stats - Advanced Analyzer</title>
     <link rel="stylesheet" href="style.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -11,10 +13,10 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/wordcloud2.js/1.1.1/wordcloud2.min.js"></script>
-    <script type="text/javascript" src="//script.crazyegg.com/pages/scripts/0132/7711.js" async="async"></script>
 </head>
 
 <body>
+    <a class="skip-link" href="#dashboard-section">Skip to dashboard</a>
     <div class="container">
 
         <!-- UPLOAD -->
@@ -37,7 +39,7 @@
 
                 <!-- ANALYSIS SETTINGS -->
                 <div class="upload-settings">
-                    <button class="settings-toggle" id="settings-toggle">
+                    <button type="button" class="settings-toggle" id="settings-toggle" aria-expanded="false" aria-controls="settings-grid">
                         &#9881; Analysis Settings <span class="toggle-arrow">&#8964;</span>
                     </button>
                     <div class="settings-grid hidden" id="settings-grid">
@@ -72,10 +74,11 @@
 
                         <div class="setting-item">
                             <label for="cfg-top-n">Top lists size</label>
-                            <div class="setting-input-row">
-                                <input type="number" id="cfg-top-n" min="3" max="50" value="10">
-                                <span class="setting-unit">items</span>
-                            </div>
+                            <select id="cfg-top-n">
+                                <option value="10" selected>Top 10</option>
+                                <option value="25">Top 25</option>
+                                <option value="50">Top 50</option>
+                            </select>
                             <small>How many entries to show in top artists / tracks / albums.</small>
                         </div>
 
@@ -85,7 +88,7 @@
                                 <input type="number" id="cfg-streak-gap" min="1" max="30" value="1">
                                 <span class="setting-unit">days</span>
                             </div>
-                            <small>Max days without listening before a streak breaks.</small>
+                            <small>Maximum calendar-day gap between listening dates in a streak.</small>
                         </div>
 
                         <div class="setting-item setting-item-wide">
@@ -125,9 +128,14 @@
                     </div>
                 </div>
 
-                <input type="file" id="zip-input" accept=".zip" class="hidden">
-                <button id="upload-button"><span>&#8679;</span> Upload Spotify ZIP</button>
+                <input type="file" id="zip-input" accept=".zip,application/zip" class="hidden" aria-label="Choose Spotify ZIP export">
+                <div class="upload-actions">
+                    <button type="button" id="upload-button"><span aria-hidden="true">&#8679;</span> Upload Spotify ZIP</button>
+                    <button type="button" id="demo-button" class="secondary-btn demo-button">Try anonymized demo</button>
+                </div>
                 <p class="upload-note">&#128274; Your data never leaves your browser.</p>
+                <p class="upload-demo-note">Demo mode uses a bundled, synthetic sample based on aggregate listening patterns. No real artist, track, country, or timestamp identities are stored.</p>
+                <p id="upload-error" class="upload-error" role="alert" aria-live="assertive"></p>
             </div>
         </div>
 
@@ -136,7 +144,8 @@
             <header>
                 <div class="header-top">
                     <h1>&#127925; Spotify Stats</h1>
-                    <button id="reset-btn" class="secondary-btn">&#8617; New File</button>
+                    <span id="demo-mode-badge" class="demo-mode-badge hidden">Demo mode</span>
+                    <button type="button" id="reset-btn" class="secondary-btn">&#8617; New File</button>
                 </div>
 
                 <!-- FILTERS PANEL -->
@@ -147,7 +156,7 @@
                             <p>Use quick filters above and searchable lists below to narrow artists, albums, and tracks
                                 faster.</p>
                         </div>
-                        <button id="toggle-filters-btn" class="secondary-btn">Hide Filters</button>
+                        <button type="button" id="toggle-filters-btn" class="secondary-btn" aria-expanded="true">Hide Filters</button>
                     </div>
                     <div class="filters-grid filters-grid-primary">
                         <div class="filter-group">
@@ -211,10 +220,10 @@
                             </select>
                         </div>
                     </div>
-                    <div class="filters-section-title filters-entities-toggle" id="toggle-entities-btn">
+                    <button type="button" class="filters-section-title filters-entities-toggle" id="toggle-entities-btn" aria-expanded="false" aria-controls="filters-entities-panel">
                         <span>Artists, albums and tracks</span>
                         <span class="toggle-entities-arrow">▸</span>
-                    </div>
+                    </button>
                     <div class="filters-grid filters-grid-entities filters-entities-collapsed"
                         id="filters-entities-panel">
                         <div class="filter-group filter-group-large">
@@ -262,34 +271,34 @@
                             all. Choose Exclude selected for all except those artists, albums or tracks.
                             Search keeps your selection.</div>
                         <div class="filter-actions-buttons">
-                            <button id="apply-filter-btn">Apply</button>
-                            <button id="reset-filters-btn" class="secondary-btn">Reset</button>
+                            <button type="button" id="apply-filter-btn">Apply</button>
+                            <button type="button" id="reset-filters-btn" class="secondary-btn">Reset</button>
                         </div>
                     </div>
                     <div id="active-filter-pills" class="filter-pills"></div>
                 </div>
 
                 <!-- TABS -->
-                <nav class="tab-nav">
-                    <button class="tab-link active" data-tab="overview-tab">&#128202; Overview</button>
-                    <button class="tab-link" data-tab="trends-tab">&#128200; Trends</button>
-                    <button class="tab-link" data-tab="streaks-tab">&#128293; Streaks</button>
-                    <button class="tab-link" data-tab="deepdive-tab">&#128300; Deep Dive</button>
-                    <button class="tab-link" data-tab="f1-tab">&#127937; F1 Championship</button>
-                    <button class="tab-link" data-tab="wrapped-tab">&#127881; Wrapped</button>
-                    <button class="tab-link" data-tab="forecast-tab">&#128302; Forecast</button>
-                    <button class="tab-link" data-tab="game-tab">&#127918; Game</button>
-                    <button class="tab-link" data-tab="explorer-tab">&#128269; Explorer</button>
-                    <button class="tab-link" data-tab="viewer-tab">&#128250; Viewer</button>
-                    <button class="tab-link" data-tab="podcast-tab">&#127897; Podcasts</button>
-                    <button class="tab-link" data-tab="compare-tab">&#9878; Compare</button>
-                    <button class="tab-link" data-tab="calendar-tab">&#128197; Calendar</button>
+                <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">
+                    <button type="button" id="overview-tab-button" class="tab-link active" role="tab" aria-selected="true" aria-controls="overview-tab" data-tab="overview-tab">&#128202; Overview</button>
+                    <button type="button" id="trends-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="trends-tab" data-tab="trends-tab">&#128200; Trends</button>
+                    <button type="button" id="streaks-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="streaks-tab" data-tab="streaks-tab">&#128293; Streaks</button>
+                    <button type="button" id="deepdive-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="deepdive-tab" data-tab="deepdive-tab">&#128300; Deep Dive</button>
+                    <button type="button" id="f1-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="f1-tab" data-tab="f1-tab">&#127937; F1 Championship</button>
+                    <button type="button" id="wrapped-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="wrapped-tab" data-tab="wrapped-tab">&#127881; Wrapped</button>
+                    <button type="button" id="forecast-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="forecast-tab" data-tab="forecast-tab">&#128302; Forecast</button>
+                    <button type="button" id="game-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="game-tab" data-tab="game-tab">&#127918; Game</button>
+                    <button type="button" id="explorer-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="explorer-tab" data-tab="explorer-tab">&#128269; Explorer</button>
+                    <button type="button" id="viewer-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="viewer-tab" data-tab="viewer-tab">&#128250; Viewer</button>
+                    <button type="button" id="podcast-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="podcast-tab" data-tab="podcast-tab">&#127897; Podcasts</button>
+                    <button type="button" id="compare-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="compare-tab" data-tab="compare-tab">&#9878; Compare</button>
+                    <button type="button" id="calendar-tab-button" class="tab-link" role="tab" aria-selected="false" aria-controls="calendar-tab" data-tab="calendar-tab">&#128197; Calendar</button>
                 </nav>
             </header>
 
             <main>
                 <!-- OVERVIEW -->
-                <div id="overview-tab" class="tab-content active">
+                <div id="overview-tab" class="tab-content active" role="tabpanel" aria-labelledby="overview-tab-button" aria-hidden="false">
                     <div id="kpi-grid" class="summary-grid"></div>
                     <div class="charts-grid">
                         <div class="chart-container full-width">
@@ -348,7 +357,7 @@
                 </div>
 
                 <!-- TRENDS -->
-                <div id="trends-tab" class="tab-content">
+                <div id="trends-tab" class="tab-content" role="tabpanel" aria-labelledby="trends-tab-button" aria-hidden="true">
                     <div class="charts-grid">
                         <div class="chart-container">
                             <h3>Listening Clock (Hour of Day)</h3>
@@ -402,22 +411,22 @@
                 </div>
 
                 <!-- STREAKS -->
-                <div id="streaks-tab" class="tab-content">
+                <div id="streaks-tab" class="tab-content" role="tabpanel" aria-labelledby="streaks-tab-button" aria-hidden="true">
                     <div id="streaks-content"></div>
                 </div>
 
                 <!-- DEEP DIVE -->
-                <div id="deepdive-tab" class="tab-content">
+                <div id="deepdive-tab" class="tab-content" role="tabpanel" aria-labelledby="deepdive-tab-button" aria-hidden="true">
                     <div id="deepdive-content"></div>
                 </div>
 
                 <!-- F1 CHAMPIONSHIP -->
-                <div id="f1-tab" class="tab-content">
+                <div id="f1-tab" class="tab-content" role="tabpanel" aria-labelledby="f1-tab-button" aria-hidden="true">
                     <div id="f1-content"></div>
                 </div>
 
                 <!-- WRAPPED -->
-                <div id="wrapped-tab" class="tab-content">
+                <div id="wrapped-tab" class="tab-content" role="tabpanel" aria-labelledby="wrapped-tab-button" aria-hidden="true">
                     <div class="wrapped-header">
                         <h2>Your Listening Wrapped</h2>
                         <div class="filter-controls">
@@ -428,17 +437,17 @@
                     <div id="wrapped-content" class="wrapped-grid"></div>
                 </div>
 
-                <div id="forecast-tab" class="tab-content">
+                <div id="forecast-tab" class="tab-content" role="tabpanel" aria-labelledby="forecast-tab-button" aria-hidden="true">
                     <div id="forecast-content"></div>
                 </div>
 
                 <!-- GAME -->
-                <div id="game-tab" class="tab-content">
+                <div id="game-tab" class="tab-content" role="tabpanel" aria-labelledby="game-tab-button" aria-hidden="true">
                     <div id="game-container" class="game-container"></div>
                 </div>
 
                 <!-- EXPLORER -->
-                <div id="explorer-tab" class="tab-content">
+                <div id="explorer-tab" class="tab-content" role="tabpanel" aria-labelledby="explorer-tab-button" aria-hidden="true">
                     <div class="charts-grid">
                         <div class="chart-container">
                             <h3>Track Word Cloud</h3>
@@ -466,44 +475,44 @@
                 </div>
 
                 <!-- VIEWER -->
-                <div id="viewer-tab" class="tab-content">
+                <div id="viewer-tab" class="tab-content" role="tabpanel" aria-labelledby="viewer-tab-button" aria-hidden="true">
                     <div id="viewer-content"></div>
                 </div>
 
                 <!-- PODCASTS -->
-                <div id="podcast-tab" class="tab-content">
+                <div id="podcast-tab" class="tab-content" role="tabpanel" aria-labelledby="podcast-tab-button" aria-hidden="true">
                     <div id="podcast-content"></div>
                 </div>
 
                 <!-- COMPARE -->
-                <div id="compare-tab" class="tab-content">
+                <div id="compare-tab" class="tab-content" role="tabpanel" aria-labelledby="compare-tab-button" aria-hidden="true">
                     <div id="compare-content"></div>
                 </div>
 
                 <!-- CALENDAR -->
-                <div id="calendar-tab" class="tab-content">
+                <div id="calendar-tab" class="tab-content" role="tabpanel" aria-labelledby="calendar-tab-button" aria-hidden="true">
                     <div id="calendar-content"></div>
                 </div>
             </main>
         </div>
 
         <!-- DETAIL MODAL -->
-        <div id="detail-modal" class="detail-modal hidden">
+        <div id="detail-modal" class="detail-modal hidden" role="dialog" aria-modal="true" aria-label="Listening detail">
             <div class="detail-modal-backdrop" id="detail-modal-backdrop"></div>
             <div class="detail-modal-panel">
                 <div class="detail-modal-header">
-                    <button id="detail-close-btn" class="detail-close-btn">x Close</button>
+                    <button type="button" id="detail-close-btn" class="detail-close-btn">x Close</button>
                 </div>
                 <div id="detail-modal-body" class="detail-modal-body"></div>
             </div>
         </div>
 
         <!-- LOADING -->
-        <div id="loading-overlay" class="hidden">
+        <div id="loading-overlay" class="hidden" role="status" aria-live="polite" aria-busy="true">
             <div class="loading-content">
                 <div class="spinner"></div>
                 <p id="loading-message">Processing your data...</p>
-                <div class="loading-progress-wrap" aria-hidden="true">
+                <div class="loading-progress-wrap" role="progressbar" aria-label="Processing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                     <div id="loading-progress-bar" class="loading-progress-bar"></div>
                 </div>
                 <p id="loading-progress-text" class="loading-progress-text">0%</p>

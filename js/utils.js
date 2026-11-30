@@ -10,8 +10,13 @@ export function esc(str) {
 }
 
 export function escAttr(str) {
-    if (!str) return '';
-    return String(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 export function showLoading(message) {
@@ -24,9 +29,11 @@ export function showLoading(message) {
 export function setLoadingProgress(progress = 0, message = null) {
     const p = Math.max(0, Math.min(100, Math.round(progress)));
     const bar = document.getElementById('loading-progress-bar');
+    const progressBar = bar?.closest?.('.loading-progress-wrap');
     const txt = document.getElementById('loading-progress-text');
     const msg = document.getElementById('loading-message');
     if (bar) bar.style.width = `${p}%`;
+    progressBar?.setAttribute('aria-valuenow', String(p));
     if (txt) txt.textContent = `${p}%`;
     if (message && msg) msg.textContent = message;
 }

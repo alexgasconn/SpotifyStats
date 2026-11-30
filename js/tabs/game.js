@@ -1,7 +1,7 @@
 // js/tabs/game.js — Enhanced game with multiple modes
 
 import * as store from '../store.js';
-import { esc } from '../utils.js';
+import { esc, escAttr } from '../utils.js';
 import { formatDate } from '../utils.js';
 
 const gameContainer = document.getElementById('game-container');
@@ -276,7 +276,7 @@ function renderChainGame() {
                 <div class="gs-sub">${esc(chain.fromArtist || '')}</div>
             </div>
             <div class="game-chain-options">
-                ${options.map(o => `<button class="chain-option-btn" data-answer="${o.replace(/"/g, '&quot;')}">${esc(o)}</button>`).join('')}
+                ${options.map(o => `<button class="chain-option-btn" data-answer="${escAttr(o)}">${esc(o)}</button>`).join('')}
             </div>
         </div>`;
 
