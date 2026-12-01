@@ -342,12 +342,12 @@ export function renderF1EvolutionChart(labels, series) {
                 },
                 datalabels: false,
                 tooltip: {
-                    callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.raw} pts` }
+                    callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.raw} puntos` }
                 }
             },
             scales: {
                 x: { ticks: { color: TICK }, grid: { display: false } },
-                y: { ticks: { color: TICK }, grid: { color: GRID }, title: { display: true, text: 'Cumulative Points', color: TICK } }
+                y: { ticks: { color: TICK }, grid: { color: GRID }, title: { display: true, text: 'Puntos acumulados', color: TICK } }
             }
         }
     });

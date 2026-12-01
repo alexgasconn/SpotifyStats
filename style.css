@@ -1951,6 +1951,30 @@ header {
 }
 
 /* ── F1 CHAMPIONSHIP ── */
+.f1-intro {
+    margin-bottom: 1.25rem;
+    padding: 1rem 1.2rem;
+    border-left: 4px solid var(--green);
+    border-radius: var(--radius);
+    background: rgba(29, 185, 84, 0.07);
+}
+
+.f1-intro h2 {
+    margin-bottom: 0.35rem;
+    font-size: 1.2rem;
+}
+
+.f1-intro p,
+.f1-card-description {
+    color: var(--text-muted);
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+
+.f1-card-description {
+    margin: -0.3rem 0 0.9rem;
+}
+
 .f1-controls {
     display: flex;
     gap: 1.5rem;
@@ -2200,6 +2224,16 @@ header {
 
 .f1-standings-week {
     font-size: 0.82rem;
+}
+
+.f1-yearly-results tbody tr:nth-child(5n + 1) {
+    border-top: 2px solid rgba(29, 185, 84, 0.25);
+}
+
+.f1-yearly-results td:nth-child(2),
+.f1-yearly-results td:nth-child(4),
+.f1-yearly-results td:nth-child(n + 5) {
+    white-space: nowrap;
 }
 
 .f1-standings th,

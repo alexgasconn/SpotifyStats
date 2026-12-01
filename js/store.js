@@ -1811,7 +1811,15 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
         }))
         .filter(row => row.top3.length > 0);
 
-    // Calculate all-time records: count gold/silver/bronze for each contender
+    const yearlyTop5 = Object.entries(standingsByYear)
+        .sort((a, b) => Number(a[0]) - Number(b[0]))
+        .map(([y, standings]) => ({
+            year: Number(y),
+            top5: standings.slice(0, 5)
+        }))
+        .filter(row => row.top5.length > 0);
+
+    // Calculate all-time records: count medals and Top 5 season finishes for each contender.
     const allTimeRecords = {};
     Object.entries(standingsByYear).forEach(([y, standings]) => {
         standings.forEach((record, idx) => {
@@ -1823,6 +1831,7 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
                     golds: 0,      // 1st place finishes
                     silvers: 0,    // 2nd place finishes
                     bronzes: 0,    // 3rd place finishes
+                    top5Finishes: 0,
                     totalWins: 0,
                     totalPodiums: 0,
                     totalFastestLaps: 0,
@@ -1840,6 +1849,7 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
             allTimeRecords[key].bestPodiumStreak = Math.max(allTimeRecords[key].bestPodiumStreak, record.bestPodiumStreak || 0);
             allTimeRecords[key].totalPoints += record.points;
 
+            if (idx < 5) allTimeRecords[key].top5Finishes++;
             if (idx === 0) allTimeRecords[key].golds++;
             else if (idx === 1) allTimeRecords[key].silvers++;
             else if (idx === 2) allTimeRecords[key].bronzes++;
@@ -1847,7 +1857,7 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
     });
 
     const allTimeList = Object.values(allTimeRecords)
-        .filter(r => r.golds > 0 || r.silvers > 0 || r.bronzes > 0)
+        .filter(r => r.top5Finishes > 0)
         .sort((a, b) => b.totalPoints - a.totalPoints);
 
     return {
@@ -1858,16 +1868,17 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
         weekly: selectedWeekly,
         evolution: {
             month: {
-                labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+                labels: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
                 series: evolutionSeries
             },
             week: {
-                labels: weekLabels,
+                labels: weekLabels.map(label => label.replace('W', 'S')),
                 series: evolutionWeekSeries
             }
         },
         winners,
         yearlyTop3,
+        yearlyTop5,
         allTimeList
     };
 }

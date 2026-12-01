@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregateWeekly, mondayKey, scoreF1, seasonalIndices, entityRhythm, discoveryPrior, simulateForecast, forecastPlaySeries, evaluateRanking, chooseModel, backtest, buildForecast, buildEntityForecast } from '../js/forecast.js';
-import { calculateArtistDailyStreaks, calculateGlobalKPIs, calculateListeningStreaks, calculateTrackGapStreaks, getConfig, getForecastData, processSpotifyZip } from '../js/store.js';
+import { calculateArtistDailyStreaks, calculateF1Championship, calculateGlobalKPIs, calculateListeningStreaks, calculateTrackGapStreaks, getConfig, getForecastData, processSpotifyZip } from '../js/store.js';
 
 function entry(date, artist = 'Artist', track = 'Song', minutes = 2) {
     return { ts: new Date(`${date}T12:00:00`), artistName: artist, trackName: track, durationMin: minutes, msPlayed: minutes * 60000 };
@@ -30,6 +30,25 @@ test('F1 normalized mixed ranking and fastest-lap bonus', () => {
     const ranked = scoreF1(rows, 0);
     assert.equal(ranked[0].key, 'B'); assert.equal(ranked[0].points, 26); assert.equal(ranked[1].points, 18);
     assert.equal(scoreF1(rows, 100)[0].key, 'A');
+});
+
+test('F1 annual rankings expose the top five in point order for every year', () => {
+    const data = [];
+    for (const year of [2022, 2023]) {
+        for (let artist = 0; artist < 6; artist++) {
+            data.push(entry(`${year}-01-03`, `Artist ${artist}`, `Song ${artist}`, 12 - artist));
+        }
+    }
+
+    const result = calculateF1Championship(data, 'artists');
+    assert.deepEqual(result.yearlyTop5.map(season => season.year), [2022, 2023]);
+    for (const season of result.yearlyTop5) {
+        assert.equal(season.top5.length, 5);
+        assert.deepEqual(season.top5.map(record => record.name), ['Artist 0', 'Artist 1', 'Artist 2', 'Artist 3', 'Artist 4']);
+        assert.ok(season.top5.every((record, index, rows) => index === 0 || rows[index - 1].points >= record.points));
+    }
+    assert.equal(result.allTimeList.find(record => record.name === 'Artist 4').top5Finishes, 2);
+    assert.ok(!result.allTimeList.some(record => record.name === 'Artist 5'));
 });
 
 function syntheticHistory() {
