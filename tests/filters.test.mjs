@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { formatDate, parseDateInput } from '../js/utils.js';
+import { formatDate, readCalendarDate, setupCalendarInput } from '../js/utils.js';
 
 const mainSource = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -69,7 +69,7 @@ async function dashboard(data = history) {
         addEventListener(type, callback) { if (type === 'DOMContentLoaded') callback(); }
     };
     const context = {
-        document, window: {}, console, formatDate, parseDateInput,
+        document, window: {}, console, formatDate, readCalendarDate, setupCalendarInput,
         setTimeout: callback => callback(),
         processSpotifyZip: async () => data
     };
@@ -132,22 +132,23 @@ test('countries are multi-select; selection is a union retained while searching'
     assert.equal(app.get('country-filter').selectedOptions.length, 0);
 });
 
-test('global date filters display and accept dd/mm/yyyy while validating impossible dates', async () => {
+test('global date filters use calendar dates and reject impossible dates', async () => {
     const data = [
         { ...entry(1, 'ES', 'A', 'One', 'First'), date: '2025-01-02' },
         { ...entry(2, 'FR', 'A', 'Two', 'Second'), date: '2025-02-03' }
     ];
     const app = await dashboard(data);
-    assert.equal(app.get('date-from').value, '02/01/2025');
-    assert.equal(app.get('date-to').value, '03/02/2025');
-    app.get('date-from').value = '03/02/2025';
-    app.get('date-to').value = '03/02/2025';
+    assert.match(html, /type="date" class="date-input" id="date-from"/);
+    assert.equal(app.get('date-from').value, '2025-01-02');
+    assert.equal(app.get('date-to').value, '2025-02-03');
+    app.get('date-from').value = '2025-02-03';
+    app.get('date-to').value = '2025-02-03';
     app.apply();
     assert.deepEqual(app.ids(), [2]);
-    app.get('date-from').value = '31/02/2025';
+    app.get('date-from').value = '2025-02-31';
     app.apply();
     assert.deepEqual(app.ids(), [2]);
-    assert.match(app.get('date-from').validationMessage, /dd\/mm\/yyyy/);
+    assert.match(app.get('date-from').validationMessage, /valid date/);
 });
 
 test('global date filters reject reversed ranges without changing data', async () => {
@@ -156,8 +157,8 @@ test('global date filters reject reversed ranges without changing data', async (
         { ...entry(2, 'FR', 'A', 'Two', 'Second'), date: '2025-01-02' }
     ];
     const app = await dashboard(data);
-    app.get('date-from').value = '02/01/2025';
-    app.get('date-to').value = '01/01/2025';
+    app.get('date-from').value = '2025-01-02';
+    app.get('date-to').value = '2025-01-01';
     app.apply();
     assert.deepEqual(app.ids(), [1, 2]);
     assert.match(app.get('date-from').validationMessage, /cannot be after/);

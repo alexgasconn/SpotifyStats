@@ -13,6 +13,47 @@ let currentChallenge = {};
 let gameMode = 'artists';
 let gameType = 'higher-lower';
 let totalRounds = 10;
+let chainQuestions = [];
+let chainTracks = [];
+
+function shuffle(items) {
+    const result = [...items];
+    for (let i = result.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [result[i], result[j]] = [result[j], result[i]];
+    }
+    return result;
+}
+
+function buildChainQuestions(data) {
+    const rows = data.filter(d => !d.isPodcast && d.trackName).slice().sort((a, b) => a.ts - b.ts);
+    const keyOf = row => JSON.stringify([row.trackName, row.artistName || '']);
+    const tracks = new Map(), transitions = new Map();
+    rows.forEach(row => {
+        const key = keyOf(row);
+        const track = tracks.get(key) || { key, name: row.trackName, artist: row.artistName || '', plays: 0 };
+        track.plays++;
+        tracks.set(key, track);
+    });
+    for (let i = 1; i < rows.length; i++) {
+        const prev = rows[i - 1], next = rows[i];
+        const from = keyOf(prev), to = keyOf(next);
+        if (next.ts - prev.ts > 30 * 60 * 1000 || from === to) continue;
+        if (!transitions.has(from)) transitions.set(from, new Map());
+        const targets = transitions.get(from);
+        targets.set(to, (targets.get(to) || 0) + 1);
+    }
+    const questions = [];
+    if (tracks.size < 5) return { questions, tracks: [] };
+    transitions.forEach((targets, fromKey) => {
+        const ranked = [...targets.entries()].sort((a, b) => b[1] - a[1]);
+        if (ranked[0][1] < 2 || (ranked[1] && ranked[0][1] === ranked[1][1])) return;
+        const [answerKey, count] = ranked[0];
+        const from = tracks.get(fromKey), answer = tracks.get(answerKey);
+        questions.push({ from, answer, count, alternatives: ranked.slice(1).map(([key]) => tracks.get(key)) });
+    });
+    return { questions: shuffle(questions), tracks: [...tracks.values()] };
+}
 
 export function setupGame() {
     showStartScreen();
@@ -43,7 +84,7 @@ function showStartScreen() {
                 <div class="game-mode-card" data-game="chain-game">
                     <div class="gm-icon">🔗</div>
                     <h3>Complete the Chain</h3>
-                    <p>What did you usually listen to after this track?</p>
+                    <p>Which different track followed this one most often?</p>
                 </div>
                 <div class="game-mode-card" data-game="timeline">
                     <div class="gm-icon">⏳</div>
@@ -94,6 +135,11 @@ function startGame() {
     rounds = 0;
     streak = 0;
     bestStreak = 0;
+    if (gameType === 'chain-game') {
+        const bank = buildChainQuestions(window.spotifyData.full);
+        chainQuestions = bank.questions;
+        chainTracks = bank.tracks;
+    }
     nextRound();
 }
 
@@ -116,13 +162,13 @@ function nextRound() {
 function renderHigherLower() {
     const key = gameMode === 'artists' ? 'artistName' : gameMode === 'albums' ? 'albumName' : 'trackName';
     const topItems = store.calculateTopItems(window.spotifyData.full, key, 'minutes', 200);
-    if (topItems.length < 2) { showEndScreen(); return; }
+    if (topItems.length < 2) { rounds--; showEndScreen('Not enough listening data to compare.'); return; }
 
-    let i1 = Math.floor(Math.random() * topItems.length);
-    let i2 = Math.floor(Math.random() * topItems.length);
-    while (i1 === i2) i2 = Math.floor(Math.random() * topItems.length);
-
-    const o1 = topItems[i1], o2 = topItems[i2];
+    const eligible = topItems.filter(item => topItems.some(other => other.minutes !== item.minutes));
+    if (!eligible.length) { rounds--; showEndScreen('Not enough distinct listening totals to compare.'); return; }
+    const first = eligible[Math.floor(Math.random() * eligible.length)];
+    const closest = topItems.filter(item => item.minutes !== first.minutes).sort((a, b) => Math.abs(a.minutes - first.minutes) - Math.abs(b.minutes - first.minutes)).slice(0, 5);
+    const [o1, o2] = shuffle([first, closest[Math.floor(Math.random() * closest.length)]]);
     currentChallenge = { options: [o1, o2], correctIndex: o1.minutes > o2.minutes ? 0 : 1 };
 
     gameContainer.innerHTML = `
@@ -180,29 +226,32 @@ function renderGuessYear() {
     const key = gameMode === 'artists' ? 'artistName' : gameMode === 'albums' ? 'albumName' : 'trackName';
     const data = window.spotifyData.full.filter(d => !d.isPodcast && d.trackName);
     const topItems = store.calculateTopItems(data, key, 'plays', 150);
-    if (!topItems.length) { showEndScreen(); return; }
+    if (!topItems.length) { rounds--; showEndScreen('Not enough listening data to compare years.'); return; }
 
-    const item = topItems[Math.floor(Math.random() * Math.min(topItems.length, 80))];
-
-    // Calculate plays per year for this item
-    const yearPlays = {};
+    const itemKey = (name, artist) => {
+        const normalizedName = String(name || '').trim();
+        const normalizedArtist = gameMode === 'albums' ? String(artist || '').trim() : artist || '';
+        return JSON.stringify(gameMode === 'artists' ? [normalizedName] : [normalizedName, normalizedArtist]);
+    };
+    const counts = new Map();
     data.forEach(d => {
         const val = gameMode === 'artists' ? d.artistName : gameMode === 'albums' ? d.albumName : d.trackName;
-        if (val === item.name || (gameMode === 'tracks' && val === item.name && d.artistName === item.artistName)) {
-            yearPlays[d.year] = (yearPlays[d.year] || 0) + 1;
-        }
+        if (!val) return;
+        const key = itemKey(val, d.artistName);
+        if (!counts.has(key)) counts.set(key, new Map());
+        const years = counts.get(key);
+        years.set(d.year, (years.get(d.year) || 0) + 1);
     });
-
-    const years = Object.entries(yearPlays).sort((a, b) => b[1] - a[1]);
-    if (years.length < 2) { nextRound(); return; }
-
+    const eligible = topItems.map(item => ({ item, years: [...(counts.get(itemKey(item.name, item.artistName)) || new Map())].sort((a, b) => b[1] - a[1]) }))
+        .filter(candidate => candidate.years.length >= 2 && candidate.years[0][1] > candidate.years[1][1]);
+    if (!eligible.length) { rounds--; showEndScreen('Not enough artists or tracks with a unique top year.'); return; }
+    const { item, years } = eligible[Math.floor(Math.random() * Math.min(eligible.length, 80))];
     const correctYear = years[0][0];
     const allYears = [...new Set(data.map(d => d.year))].sort();
 
-    // Pick 3 wrong options
-    const wrongYears = allYears.filter(y => String(y) !== String(correctYear));
-    const shuffled = wrongYears.sort(() => Math.random() - 0.5).slice(0, 3);
-    const options = [correctYear, ...shuffled].sort(() => Math.random() - 0.5);
+    const observed = years.slice(1).map(([year]) => year);
+    const otherYears = allYears.filter(year => year !== correctYear && !observed.includes(year)).sort((a, b) => Math.abs(a - correctYear) - Math.abs(b - correctYear));
+    const options = shuffle([correctYear, ...[...observed, ...otherYears].slice(0, 3)]);
 
     currentChallenge = { correctYear: String(correctYear), item };
 
@@ -248,35 +297,31 @@ function handleYearChoice(e) {
 //  CHAIN GAME
 // ═══════════════════════════════════════════
 function renderChainGame() {
-    const chains = store.calculateListeningChains(window.spotifyData.full);
-    const trackChains = chains.trackChains;
-    if (trackChains.length < 4) { showEndScreen(); return; }
-
-    // Pick a random chain with count >= 3
-    const usable = trackChains.filter(c => c.count >= 3);
-    if (usable.length < 4) { nextRound(); return; }
-
-    const chain = usable[Math.floor(Math.random() * Math.min(usable.length, 30))];
-    const correctAnswer = chain.to;
-
-    // Get wrong answers from other chains
-    const allTos = [...new Set(trackChains.map(c => c.to))].filter(t => t !== correctAnswer);
-    const wrongAnswers = allTos.sort(() => Math.random() - 0.5).slice(0, 3);
-    const options = [correctAnswer, ...wrongAnswers].sort(() => Math.random() - 0.5);
-
-    currentChallenge = { correctAnswer, chain };
+    if (!chainQuestions.length) { rounds--; showEndScreen('No more unambiguous listening chains are available.'); return; }
+    const chain = chainQuestions.pop();
+    const used = new Set([chain.from.key, chain.answer.key]);
+    const alternatives = [];
+    const add = track => {
+        if (!used.has(track.key) && alternatives.length < 3) { alternatives.push(track); used.add(track.key); }
+    };
+    chain.alternatives.forEach(add);
+    const similar = shuffle(chainTracks.filter(track => track.artist && (track.artist === chain.answer.artist || track.artist === chain.from.artist)));
+    const others = shuffle(chainTracks.filter(track => !track.artist || (track.artist !== chain.answer.artist && track.artist !== chain.from.artist)));
+    [...similar, ...others].forEach(add);
+    const options = shuffle([chain.answer, ...alternatives]);
+    currentChallenge = { correctAnswer: chain.answer.key, chain };
 
     gameContainer.innerHTML = `
         <div class="game-play-screen">
             ${gameHeader()}
-            <h2 class="game-question">What did you usually listen to after this?</h2>
+            <h2 class="game-question">Which different track followed this most often within 30 minutes?</h2>
             <div class="game-subject">
                 <div class="gs-emoji">🎵</div>
-                <div class="gs-name">${esc(chain.from)}</div>
-                <div class="gs-sub">${esc(chain.fromArtist || '')}</div>
+                <div class="gs-name">${esc(chain.from.name)}</div>
+                <div class="gs-sub">${esc(chain.from.artist)}</div>
             </div>
             <div class="game-chain-options">
-                ${options.map(o => `<button class="chain-option-btn" data-answer="${escAttr(o)}">${esc(o)}</button>`).join('')}
+                ${options.map(o => `<button class="chain-option-btn" data-answer="${escAttr(o.key)}">${esc(o.name)}${o.artist ? ` <span>— ${esc(o.artist)}</span>` : ''}</button>`).join('')}
             </div>
         </div>`;
 
@@ -301,6 +346,7 @@ function handleChainChoice(e) {
     });
 
     showFeedback(isCorrect);
+    gameContainer.querySelector('.game-feedback').textContent += ` ${currentChallenge.chain.answer.name} — ${currentChallenge.chain.answer.artist}: ${currentChallenge.chain.count} transitions.`;
     setTimeout(nextRound, 2000);
 }
 
@@ -310,27 +356,23 @@ function handleChainChoice(e) {
 function renderTimeline() {
     const data = window.spotifyData.full.filter(d => !d.isPodcast && d.trackName);
     const topItems = store.calculateTopItems(data, 'trackName', 'plays', 200);
-    if (topItems.length < 2) { showEndScreen(); return; }
+    if (topItems.length < 2) { rounds--; showEndScreen('Not enough tracks to compare first listens.'); return; }
 
     // Pick two tracks with different first-play dates
-    const firstPlayMap = {};
+    const firstPlayMap = new Map();
     const sorted = [...data].sort((a, b) => a.ts - b.ts);
     sorted.forEach(d => {
-        const key = `${d.trackName}|||${d.artistName}`;
-        if (!firstPlayMap[key]) firstPlayMap[key] = d.date;
+        const key = JSON.stringify([d.trackName.trim(), d.artistName || '']);
+        if (!firstPlayMap.has(key)) firstPlayMap.set(key, d.date);
     });
-
-    let attempts = 0;
-    let t1, t2;
-    do {
-        t1 = topItems[Math.floor(Math.random() * Math.min(topItems.length, 100))];
-        t2 = topItems[Math.floor(Math.random() * Math.min(topItems.length, 100))];
-        attempts++;
-    } while (attempts < 50 && (t1.name === t2.name || firstPlayMap[`${t1.name}|||${t1.artistName}`] === firstPlayMap[`${t2.name}|||${t2.artistName}`]));
-
-    const d1 = firstPlayMap[`${t1.name}|||${t1.artistName}`] || '9999';
-    const d2 = firstPlayMap[`${t2.name}|||${t2.artistName}`] || '9999';
-    const correctIndex = d1 <= d2 ? 0 : 1;
+    const candidates = topItems.slice(0, 100).map(item => ({ item, date: firstPlayMap.get(JSON.stringify([item.name, item.artistName || ''])) })).filter(entry => entry.date);
+    const eligible = candidates.filter(entry => candidates.some(other => other.date !== entry.date));
+    if (!eligible.length) { rounds--; showEndScreen('Not enough distinct first-listen dates to compare.'); return; }
+    const first = eligible[Math.floor(Math.random() * eligible.length)];
+    const closest = candidates.filter(entry => entry.date !== first.date).sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(first.date)) - Math.abs(Date.parse(b.date) - Date.parse(first.date))).slice(0, 5);
+    const [a, b] = shuffle([first, closest[Math.floor(Math.random() * closest.length)]]);
+    const t1 = a.item, t2 = b.item, d1 = a.date, d2 = b.date;
+    const correctIndex = d1 < d2 ? 0 : 1;
 
     currentChallenge = { options: [t1, t2], correctIndex, dates: [d1, d2] };
 
@@ -407,8 +449,8 @@ function showFeedback(isCorrect) {
     gameContainer.querySelector('.game-play-screen')?.appendChild(fb);
 }
 
-function showEndScreen() {
-    const pct = totalRounds > 0 ? Math.round((score / totalRounds) * 100) : 0;
+function showEndScreen(reason = '') {
+    const pct = rounds > 0 ? Math.round((score / rounds) * 100) : 0;
     let emoji = '😐';
     let verdict = 'Not bad!';
     if (pct >= 90) { emoji = '🏆'; verdict = 'You really know your music!'; }
@@ -420,14 +462,14 @@ function showEndScreen() {
         <div class="game-end-screen">
             <div class="ge-emoji">${emoji}</div>
             <h2>Game Over!</h2>
-            <p class="ge-verdict">${verdict}</p>
+            <p class="ge-verdict">${reason ? esc(reason) : verdict}</p>
             <div class="ge-score-ring">
-                <div class="ge-score-val">${score}/${totalRounds}</div>
-                <div class="ge-score-pct">${pct}%</div>
+                <div class="ge-score-val">${score}/${rounds}</div>
+                <div class="ge-score-pct">${rounds ? `${pct}%` : 'No rounds played'}</div>
             </div>
             <div class="ge-stats">
                 <div class="ge-stat"><span>Best Streak</span><strong>🔥 ${bestStreak}</strong></div>
-                <div class="ge-stat"><span>Accuracy</span><strong>${pct}%</strong></div>
+                <div class="ge-stat"><span>Accuracy</span><strong>${rounds ? `${pct}%` : '—'}</strong></div>
             </div>
             <div class="ge-actions">
                 <button class="game-button" id="play-again-btn">Play Again</button>

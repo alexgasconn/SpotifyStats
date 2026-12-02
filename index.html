@@ -160,14 +160,12 @@
                     </div>
                     <div class="filters-grid filters-grid-primary">
                         <div class="filter-group">
-                            <label>From</label>
-                            <input type="text" class="date-input" id="date-from" inputmode="numeric" maxlength="10"
-                                placeholder="dd/mm/yyyy" aria-label="From date, dd/mm/yyyy">
+                            <label for="date-from">From</label>
+                            <div class="calendar-input"><input type="date" class="date-input" id="date-from" aria-label="From date"><button type="button" id="date-from-clear" aria-label="Clear from date">×</button></div>
                         </div>
                         <div class="filter-group">
-                            <label>To</label>
-                            <input type="text" class="date-input" id="date-to" inputmode="numeric" maxlength="10"
-                                placeholder="dd/mm/yyyy" aria-label="To date, dd/mm/yyyy">
+                            <label for="date-to">To</label>
+                            <div class="calendar-input"><input type="date" class="date-input" id="date-to" aria-label="To date"><button type="button" id="date-to-clear" aria-label="Clear to date">×</button></div>
                         </div>
                         <div class="filter-group">
                             <label>Year</label>

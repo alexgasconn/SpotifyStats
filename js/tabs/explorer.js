@@ -1,7 +1,7 @@
 // js/tabs/explorer.js — Enhanced Explorer tab with sessions, stats & advanced table
 
 import * as store from '../store.js';
-import { esc, escAttr, formatDate, formatDateTime, parseDateInput } from '../utils.js';
+import { esc, escAttr, formatDate, formatDateTime, readCalendarDate, setupCalendarInput } from '../utils.js';
 import { openDetail } from '../detail.js';
 
 let explorerData = [];
@@ -57,8 +57,8 @@ export function renderExplorerTab(data) {
             <details class="explorer-filter-panel" open><summary>Filters <span id="table-filter-count"></span></summary><div class="history-filters">
                 <label for="table-platform-filter">Platform<select id="table-platform-filter" data-history-filter="platform"><option value="">All platforms</option>${platforms.map(platform => `<option value="${esc(platform)}">${esc(platform)}</option>`).join('')}</select></label>
                 <label for="table-country-filter">Country<select id="table-country-filter" data-history-filter="country"><option value="">All countries</option>${countries.map(country => `<option value="${esc(country)}">${esc(country)}</option>`).join('')}</select></label>
-                <label for="table-date-from">From date<input type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" id="table-date-from" data-history-filter="dateFrom"></label>
-                <label for="table-date-to">To date<input type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" id="table-date-to" data-history-filter="dateTo"></label>
+                <div class="history-date"><label for="table-date-from">From date</label><div class="calendar-input"><input type="date" id="table-date-from" data-history-filter="dateFrom"><button type="button" id="table-date-from-clear" aria-label="Clear from date">×</button></div></div>
+                <div class="history-date"><label for="table-date-to">To date</label><div class="calendar-input"><input type="date" id="table-date-to" data-history-filter="dateTo"><button type="button" id="table-date-to-clear" aria-label="Clear to date">×</button></div></div>
                 <label for="table-hour-from">From hour<select id="table-hour-from" data-history-filter="hourFrom"><option value="">Any hour</option>${hourOptions}</select></label>
                 <label for="table-hour-to">To hour<select id="table-hour-to" data-history-filter="hourTo"><option value="">Any hour</option>${hourOptions}</select></label>
                 <label for="table-artist-filter">Artist<input type="search" id="table-artist-filter" data-history-filter="artist" placeholder="All artists"></label>
@@ -103,8 +103,10 @@ export function renderExplorerTab(data) {
             option.textContent = `${currentFilters[key]} (not in selection)`;
             field.appendChild(option);
         }
-        field.value = key === 'dateFrom' || key === 'dateTo' ? formatDate(currentFilters[key]) : currentFilters[key];
+        field.value = currentFilters[key];
     });
+    setupCalendarInput(document.getElementById('table-date-from'), document.getElementById('table-date-from-clear'));
+    setupCalendarInput(document.getElementById('table-date-to'), document.getElementById('table-date-to-clear'));
     renderDataTable();
 
     // Wire up controls
@@ -142,23 +144,36 @@ export function renderExplorerTab(data) {
         const isDate = field.dataset.historyFilter === 'dateFrom' || field.dataset.historyFilter === 'dateTo';
         const isDuration = field.dataset.historyFilter === 'minMinutes' || field.dataset.historyFilter === 'maxMinutes';
         const updateFilter = () => {
-            const date = isDate ? parseDateInput(field.value) : field.value;
             if (isDate) {
-                field.setCustomValidity(date === null ? 'Enter a valid date as dd/mm/yyyy.' : '');
-                if (date === null) return;
+                const fromField = document.getElementById('table-date-from');
+                const toField = document.getElementById('table-date-to');
+                const from = readCalendarDate(fromField), to = readCalendarDate(toField);
+                fromField.setCustomValidity(from === null ? 'Select a valid date from the calendar.' : from && to && from > to ? 'The start date cannot be after the end date.' : '');
+                toField.setCustomValidity(to === null ? 'Select a valid date from the calendar.' : '');
+                if (from === null || to === null || (from && to && from > to)) return;
+                if (currentFilters.dateFrom === from && currentFilters.dateTo === to) return;
+                currentFilters.dateFrom = from;
+                currentFilters.dateTo = to;
+                currentPage = 0;
+                filteredCache = null;
+                renderDataTable();
+                return;
             }
             if (isDuration) {
                 field.setCustomValidity(field.value !== '' && (!Number.isFinite(Number(field.value)) || Number(field.value) < 0) ? 'Enter a non-negative number of minutes.' : '');
                 if (!field.checkValidity()) return;
             }
-            if (currentFilters[field.dataset.historyFilter] === date) return;
-            currentFilters[field.dataset.historyFilter] = date;
+            if (currentFilters[field.dataset.historyFilter] === field.value) return;
+            currentFilters[field.dataset.historyFilter] = field.value;
             currentPage = 0;
             filteredCache = null;
             renderDataTable();
         };
         field.addEventListener(field.tagName === 'SELECT' ? 'change' : 'input', updateFilter);
-        if (isDate || isDuration) field.addEventListener('change', () => { if (!field.checkValidity()) field.reportValidity(); });
+        if (isDate || isDuration) field.addEventListener('change', () => {
+            const invalid = isDate ? [document.getElementById('table-date-from'), document.getElementById('table-date-to')].find(input => !input.checkValidity()) : (!field.checkValidity() ? field : null);
+            invalid?.reportValidity();
+        });
     });
 
     document.getElementById('table-reset-filters')?.addEventListener('click', () => {

@@ -78,3 +78,29 @@ export function parseDateInput(value) {
     if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
     return `${yearText}-${monthText}-${dayText}`;
 }
+
+export function readCalendarDate(input) {
+    if (input.validity?.badInput) return null;
+    const value = input.value;
+    if (!value) return '';
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return null;
+    const [, year, month, day] = match;
+    const date = new Date(0);
+    date.setFullYear(Number(year), Number(month) - 1, Number(day));
+    if (Number(year) === 0 || date.getFullYear() !== Number(year) || date.getMonth() !== Number(month) - 1 || date.getDate() !== Number(day)) return null;
+    return value;
+}
+
+export function setupCalendarInput(input, clearButton) {
+    input.addEventListener('keydown', event => {
+        if ((!event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1 && event.key !== ' ') || ['Backspace', 'Delete', 'ArrowUp', 'ArrowDown'].includes(event.key) && !event.altKey) event.preventDefault();
+    });
+    ['paste', 'drop'].forEach(type => input.addEventListener(type, event => event.preventDefault()));
+    clearButton.addEventListener('click', () => {
+        input.value = '';
+        input.setCustomValidity('');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}

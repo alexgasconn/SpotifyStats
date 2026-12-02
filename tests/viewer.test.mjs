@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { readCalendarDate, setupCalendarInput } from '../js/utils.js';
 
 const source = readFileSync(new URL('../js/tabs/viewer.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '')
@@ -29,8 +30,8 @@ class Element {
     closest() { return this; }
     setAttribute() {}
     remove() {}
-    setCustomValidity() {}
-    reportValidity() {}
+    setCustomValidity(message) { this.validationMessage = message; }
+    reportValidity() { this.reported = true; }
 }
 
 function viewer(seriesOverride, options = {}) {
@@ -52,6 +53,7 @@ function viewer(seriesOverride, options = {}) {
     const frames = new Map();
     let nextFrame = 0;
     const charts = [];
+    const builds = [];
     const text = [];
     const stoppedTracks = [];
     const downloads = [];
@@ -87,8 +89,8 @@ function viewer(seriesOverride, options = {}) {
         seriesByKey: { A: [10, 20, 30], B: [0, 30, 40] }
     };
     const context = {
-        Chart, store: { calculateViewerAccumulatedSeries: () => series },
-        formatDate: value => value, parseDateInput: value => value,
+        Chart, store: { calculateViewerAccumulatedSeries: (_data, options) => { builds.push(options); return series; } },
+        formatDate: value => value, readCalendarDate, setupCalendarInput,
         document: {
             getElementById: () => container,
             createElement: tag => {
@@ -114,7 +116,7 @@ function viewer(seriesOverride, options = {}) {
     vm.runInNewContext(source, context);
     context.renderViewerTab();
     return {
-        get: selector => container.querySelector(selector), charts, frames, downloads, stoppedTracks, text,
+        get: selector => container.querySelector(selector), charts, frames, downloads, stoppedTracks, text, builds,
         flushRecording: () => activeRecorder.flush(),
         tick(time) {
             const [id, callback] = frames.entries().next().value;
@@ -123,6 +125,17 @@ function viewer(seriesOverride, options = {}) {
         }
     };
 }
+
+test('viewer rejects reversed date ranges and keeps the existing chart', () => {
+    const v = viewer();
+    const previousBuilds = v.builds.length;
+    v.get('#viewer-from').value = '2025-03-01';
+    v.get('#viewer-to').value = '2025-01-01';
+    v.get('#viewer-build-btn').fire('click');
+    assert.equal(v.builds.length, previousBuilds);
+    assert.match(v.get('#viewer-from').validationMessage, /cannot be after/);
+    assert.equal(v.charts[0].destroyed, undefined);
+});
 
 test('line playback extends a single chart continuously and pause and seek retain position', () => {
     const v = viewer();

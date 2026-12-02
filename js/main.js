@@ -7,7 +7,7 @@ import * as podcasts from './tabs/podcasts.js';
 import { openDetail, closeDetail } from './detail.js';
 import { renderCalendarTab } from './tabs/calendar.js';
 import { renderForecastTab, resetForecast } from './tabs/forecast.js';
-import { formatDate, parseDateInput } from './utils.js';
+import { formatDate, readCalendarDate, setupCalendarInput } from './utils.js';
 
 document.addEventListener('DOMContentLoaded', () => {
 
@@ -21,6 +21,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const dateFrom = document.getElementById('date-from');
     const dateTo = document.getElementById('date-to');
+    setupCalendarInput(dateFrom, document.getElementById('date-from-clear'));
+    setupCalendarInput(dateTo, document.getElementById('date-to-clear'));
     const yearFilter = document.getElementById('year-filter');
     const seasonFilter = document.getElementById('season-filter');
     const artistFilter = document.getElementById('artist-filter');
@@ -297,8 +299,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!data.length) return;
         const first = data[0].date;
         const last = data[data.length - 1].date;
-        dateFrom.value = formatDate(first);
-        dateTo.value = formatDate(last);
+        dateFrom.value = first;
+        dateTo.value = last;
         dateFrom.setCustomValidity('');
         dateTo.setCustomValidity('');
     }
@@ -355,10 +357,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── APPLY FILTERS ───────────────────────────
     function applyFilters() {
-        const from = parseDateInput(dateFrom.value);
-        const to = parseDateInput(dateTo.value);
-        dateFrom.setCustomValidity(from === null ? 'Enter a valid date as dd/mm/yyyy.' : '');
-        dateTo.setCustomValidity(to === null ? 'Enter a valid date as dd/mm/yyyy.' : '');
+        const from = readCalendarDate(dateFrom);
+        const to = readCalendarDate(dateTo);
+        dateFrom.setCustomValidity(from === null ? 'Select a valid date from the calendar.' : '');
+        dateTo.setCustomValidity(to === null ? 'Select a valid date from the calendar.' : '');
         if (from === null || to === null) {
             (from === null ? dateFrom : dateTo).reportValidity();
             return;

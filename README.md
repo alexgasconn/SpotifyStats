@@ -496,8 +496,10 @@ Four quiz modes:
 
 ### Transformations
 
-- pulls top entities and chain transitions from store
-- builds randomized challenge sets with correctness scoring
+- compares similar listening totals and first-listen dates, excluding ties
+- Guess the Year uses years with listening activity and requires a unique most-played year
+- Complete the Chain asks for the most frequent different next track within 30 minutes, distinguishing artists and prioritizing other observed transitions as distractors
+- ambiguous chains are excluded; games stop with a clear message if there are not enough usable questions
 - tracks score, streak, accuracy, best streak
 
 ### Insights delivered
@@ -537,6 +539,7 @@ Filtered music dataset.
 ### Interactivity
 
 - combined text, artist, song, album, platform, country, date, hour, duration and status filters
+- date ranges use calendar pickers with clear buttons; reversed ranges are rejected
 - sortable columns, configurable page size and direct page navigation
 - filters and sort remain selected when returning to Explorer; Reset filters clears table filters
 - CSV includes country; summary/discovery/sessions use dashboard filters, not table filters

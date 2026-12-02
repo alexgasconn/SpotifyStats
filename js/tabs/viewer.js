@@ -1,7 +1,7 @@
 // js/tabs/viewer.js — Viewer tab (animated progression charts)
 
 import * as store from '../store.js';
-import { formatDate, parseDateInput } from '../utils.js';
+import { formatDate, readCalendarDate, setupCalendarInput } from '../utils.js';
 
 let viewerChartInstance = null;
 let viewerPlaybackFrame = null;
@@ -41,8 +41,10 @@ export function renderViewerTab() {
     const firstDate = data[0].date, lastDate = data[data.length - 1].date;
     if (!viewerState.fromDate) viewerState.fromDate = firstDate;
     if (!viewerState.toDate) viewerState.toDate = lastDate;
-    viewerState.fromDate = viewerState.fromDate < firstDate ? firstDate : viewerState.fromDate;
-    viewerState.toDate = viewerState.toDate > lastDate ? lastDate : viewerState.toDate;
+    if (viewerState.fromDate < firstDate) viewerState.fromDate = firstDate;
+    if (viewerState.fromDate > lastDate) viewerState.fromDate = lastDate;
+    if (viewerState.toDate < firstDate) viewerState.toDate = firstDate;
+    if (viewerState.toDate > lastDate) viewerState.toDate = lastDate;
 
     container.innerHTML = `
         <div class="viewer-panel">
@@ -54,8 +56,8 @@ export function renderViewerTab() {
                 <div class="viewer-control" id="viewer-rolling-wrap"><label for="viewer-rolling-window">Rolling window</label><input id="viewer-rolling-window" type="number" min="2" max="24" step="1" value="${viewerState.rollingWindow}"></div>
                 <div class="viewer-control"><label for="viewer-granularity">Granularity</label><select id="viewer-granularity"><option value="day" ${viewerState.granularity === 'day' ? 'selected' : ''}>Day</option><option value="week" ${viewerState.granularity === 'week' ? 'selected' : ''}>Week</option><option value="month" ${viewerState.granularity === 'month' ? 'selected' : ''}>Month</option><option value="year" ${viewerState.granularity === 'year' ? 'selected' : ''}>Year</option></select></div>
                 <div class="viewer-control"><label for="viewer-chart-type">Visualization</label><select id="viewer-chart-type"><option value="line" ${viewerState.chartType === 'line' ? 'selected' : ''}>Line Race</option><option value="bar" ${viewerState.chartType === 'bar' ? 'selected' : ''}>Bar Race</option></select></div>
-                <div class="viewer-control"><label for="viewer-from">From</label><input id="viewer-from" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" value="${formatDate(viewerState.fromDate)}"></div>
-                <div class="viewer-control"><label for="viewer-to">To</label><input id="viewer-to" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" value="${formatDate(viewerState.toDate)}"></div>
+                <div class="viewer-control"><label for="viewer-from">From</label><div class="calendar-input"><input id="viewer-from" type="date" value="${viewerState.fromDate}"><button type="button" id="viewer-from-clear" aria-label="Clear from date">×</button></div></div>
+                <div class="viewer-control"><label for="viewer-to">To</label><div class="calendar-input"><input id="viewer-to" type="date" value="${viewerState.toDate}"><button type="button" id="viewer-to-clear" aria-label="Clear to date">×</button></div></div>
                 <div class="viewer-control viewer-speed"><label for="viewer-speed">Speed (<span id="viewer-speed-label">${viewerState.speedMs} ms</span>/step)</label><input id="viewer-speed" type="range" min="80" max="2000" step="20" value="${viewerState.speedMs}"></div>
                 <div class="viewer-control viewer-check"><label><input id="viewer-lock-camera" type="checkbox" ${viewerState.lockCamera ? 'checked' : ''}> Lock camera scale</label></div>
             </div>
@@ -68,6 +70,9 @@ export function renderViewerTab() {
             </div>
         </div>`;
 
+    setupCalendarInput(container.querySelector('#viewer-from'), container.querySelector('#viewer-from-clear'));
+    setupCalendarInput(container.querySelector('#viewer-to'), container.querySelector('#viewer-to-clear'));
+
     const readControls = () => {
         viewerState.entityType = container.querySelector('#viewer-entity-type')?.value || 'artist';
         viewerState.topX = Math.max(2, Math.min(20, parseInt(container.querySelector('#viewer-topx')?.value || '8', 10)));
@@ -78,12 +83,17 @@ export function renderViewerTab() {
         viewerState.chartType = container.querySelector('#viewer-chart-type')?.value || 'line';
         const fromInput = container.querySelector('#viewer-from');
         const toInput = container.querySelector('#viewer-to');
-        const fromDate = parseDateInput(fromInput?.value);
-        const toDate = parseDateInput(toInput?.value);
-        fromInput?.setCustomValidity(fromDate === null ? 'Enter a valid date as dd/mm/yyyy.' : '');
-        toInput?.setCustomValidity(toDate === null ? 'Enter a valid date as dd/mm/yyyy.' : '');
+        const fromDate = readCalendarDate(fromInput);
+        const toDate = readCalendarDate(toInput);
+        fromInput?.setCustomValidity(fromDate === null ? 'Select a valid date from the calendar.' : '');
+        toInput?.setCustomValidity(toDate === null ? 'Select a valid date from the calendar.' : '');
         if (fromDate === null || toDate === null) {
             (fromDate === null ? fromInput : toInput)?.reportValidity();
+            return false;
+        }
+        if ((fromDate || firstDate) > (toDate || lastDate)) {
+            fromInput.setCustomValidity('The start date cannot be after the end date.');
+            fromInput.reportValidity();
             return false;
         }
         viewerState.fromDate = fromDate || firstDate;
@@ -101,7 +111,6 @@ export function renderViewerTab() {
 
     const buildSeries = () => {
         if (!readControls()) return false;
-        if (viewerState.fromDate > viewerState.toDate) { const sw = viewerState.fromDate; viewerState.fromDate = viewerState.toDate; viewerState.toDate = sw; }
         viewerSeries = store.calculateViewerAccumulatedSeries(data, { entityType: viewerState.entityType, metric: viewerState.metric, valueMode: viewerState.valueMode, rollingWindow: viewerState.rollingWindow, granularity: viewerState.granularity, fromDate: viewerState.fromDate, toDate: viewerState.toDate, topX: viewerState.topX });
         viewerPlaybackStep = 0;
         if (!viewerSeries.labels.length || !viewerSeries.entities.length) { setStatus('No data found for current selection.'); destroyViewerChart(); container.querySelector('#viewer-bars').replaceChildren(); updateScrubber(1, 1); return false; }

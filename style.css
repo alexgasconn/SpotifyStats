@@ -2449,6 +2449,40 @@ header {
 }
 
 /* ── EXPLORER ── */
+.calendar-input {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    gap: 0.3rem;
+}
+
+.calendar-input input[type="date"] {
+    flex: 1;
+    min-width: 0;
+    color-scheme: dark;
+}
+
+.filter-group .calendar-input input[type="date"] {
+    appearance: auto;
+    background-image: none;
+    padding-right: 0.6rem;
+}
+
+.calendar-input button {
+    flex: none;
+    width: 30px;
+    border: 1px solid var(--gray-light);
+    border-radius: 6px;
+    background: var(--gray);
+    color: var(--text-muted);
+    font-size: 1.15rem;
+    cursor: pointer;
+}
+
+.calendar-input button:hover { color: var(--text); }
+.history-date { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.history-date .calendar-input input { width: 100%; }
+
 .explorer-database {
     background: linear-gradient(140deg, rgba(29, 185, 84, 0.06), transparent 35%), var(--dark);
 }
@@ -3697,7 +3731,7 @@ header {
 
 .viewer-control select,
 .viewer-control input[type="number"],
-.viewer-control input[type="text"] {
+.viewer-control input[type="date"] {
     width: 100%;
     min-width: 0;
     padding: 0.55rem 0.7rem;
