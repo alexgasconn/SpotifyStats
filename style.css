@@ -3624,15 +3624,15 @@ header {
 
 /* ── VIEWER TAB ── */
 .viewer-panel {
-    background: var(--dark);
+    background: linear-gradient(145deg, rgba(29, 185, 84, 0.06), transparent 35%), var(--dark);
     border: 1px solid var(--gray);
     border-radius: var(--radius);
-    padding: 1.2rem;
+    padding: clamp(1rem, 2vw, 1.5rem);
 }
 
 .viewer-controls-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
     gap: 0.9rem;
 }
 
@@ -3652,7 +3652,9 @@ header {
 
 .viewer-control select,
 .viewer-control input[type="number"],
-.viewer-control input[type="date"] {
+.viewer-control input[type="text"] {
+    width: 100%;
+    min-width: 0;
     padding: 0.55rem 0.7rem;
     background: var(--gray);
     border: 1px solid rgba(29, 185, 84, 0.25);
@@ -3693,19 +3695,59 @@ header {
     display: flex;
     flex-wrap: wrap;
     gap: 0.6rem;
-    margin-top: 1rem;
+    margin-top: 0.8rem;
 }
 
 .viewer-actions button {
     padding: 0.52rem 0.95rem;
 }
 
+#viewer-play-btn {
+    background: var(--green);
+    color: #101010;
+    border: 0;
+    border-radius: 500px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+#viewer-play-btn:hover {
+    filter: brightness(1.12);
+}
+
 .viewer-status {
-    margin-top: 0.85rem;
     color: var(--text-muted);
     font-size: 0.82rem;
-    border-left: 3px solid rgba(29, 185, 84, 0.5);
-    padding-left: 0.6rem;
+    line-height: 1.5;
+    text-align: right;
+}
+
+.viewer-stage {
+    margin-top: 1.25rem;
+    padding: clamp(0.9rem, 2vw, 1.4rem);
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+}
+
+.viewer-stage-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+
+.viewer-stage-heading h2 {
+    margin: 0.2rem 0 0;
+    font-size: 1.2rem;
+}
+
+.viewer-eyebrow {
+    color: var(--green);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
 }
 
 /* ============================================================
@@ -4351,16 +4393,72 @@ header {
 
 .viewer-chart-wrap {
     margin-top: 1rem;
-    background: rgba(0, 0, 0, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    border-radius: 8px;
-    padding: 0.75rem;
-    height: 420px;
+    position: relative;
+    height: clamp(360px, 45vw, 520px);
 }
 
 #viewer-progress-chart {
     width: 100% !important;
     height: 100% !important;
+}
+
+.viewer-bars {
+    position: relative;
+    height: 100%;
+    min-height: calc(var(--viewer-rows, 1) * 38px);
+}
+
+.viewer-chart-wrap.viewer-bar-mode {
+    height: max(360px, calc(var(--viewer-rows, 1) * 38px));
+    max-height: 760px;
+}
+
+.viewer-bar-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: calc(100% / var(--viewer-rows));
+    display: grid;
+    grid-template-columns: minmax(80px, 180px) minmax(40px, 1fr) minmax(70px, auto);
+    gap: 0.75rem;
+    align-items: center;
+    font-size: 0.82rem;
+}
+
+.viewer-bar-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+    color: var(--text);
+}
+
+.viewer-bar-track {
+    height: 55%;
+    max-height: 26px;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 4px;
+}
+
+.viewer-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+}
+
+.viewer-bar-value {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+    .viewer-speed { grid-column: auto; }
+    .viewer-status { text-align: left; }
+    .viewer-bar-row {
+        grid-template-columns: minmax(65px, 95px) minmax(30px, 1fr) minmax(56px, auto);
+        gap: 0.4rem;
+        font-size: 0.72rem;
+    }
 }
 
 /* ── COMPARE TAB ── */

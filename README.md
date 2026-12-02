@@ -547,6 +547,9 @@ Filtered music dataset.
 ### What user sees
 
 Animated progression/race chart system for top entities over time.
+Playback interpolates between periods: lines extend continuously and bars move
+and change length as rankings evolve. The timeline and values between periods
+are visual interpolation, not additional listening data.
 
 ### Data used
 
@@ -573,7 +576,7 @@ Filtered music dataset with user-selected parameters.
 - speed slider
 - scrubber + step navigation
 - chart mode line/bar
-- lock camera scaling option
+- lock camera scaling option (fixed across the selected series)
 
 ## Podcasts
 

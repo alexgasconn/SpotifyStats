@@ -4,15 +4,17 @@ import * as store from '../store.js';
 import { formatDate, parseDateInput } from '../utils.js';
 
 let viewerChartInstance = null;
-let viewerPlaybackTimer = null;
+let viewerPlaybackFrame = null;
+let viewerLastFrameTime = null;
 let viewerPlaybackStep = 0;
 let viewerSeries = null;
+let viewerAxisMax = 1;
 let viewerColorKeyToIdx = new Map();
 let viewerColorNextIdx = 0;
 let viewerState = {
     entityType: 'artist', metric: 'minutes', valueMode: 'accum',
     rollingWindow: 4, granularity: 'month', chartType: 'line',
-    lockCamera: true, speedMs: 450, topX: 8, fromDate: '', toDate: ''
+    lockCamera: true, speedMs: 460, topX: 8, fromDate: '', toDate: ''
 };
 
 const COLORS = ['#1DB954', '#17A2B8', '#FFC107', '#FD7E14', '#6F42C1', '#E83E8C', '#20C997', '#0DCAF0', '#FF6384', '#8BC34A', '#FFB74D', '#7E57C2'];
@@ -55,10 +57,12 @@ export function renderViewerTab() {
                 <div class="viewer-control viewer-speed"><label for="viewer-speed">Speed (<span id="viewer-speed-label">${viewerState.speedMs} ms</span>/step)</label><input id="viewer-speed" type="range" min="80" max="2000" step="20" value="${viewerState.speedMs}"></div>
                 <div class="viewer-control viewer-check"><label><input id="viewer-lock-camera" type="checkbox" ${viewerState.lockCamera ? 'checked' : ''}> Lock camera scale</label></div>
             </div>
-            <div class="viewer-actions"><button id="viewer-build-btn" class="secondary-btn">Build</button><button id="viewer-play-btn">Play</button><button id="viewer-pause-btn" class="secondary-btn">Pause</button><button id="viewer-reset-btn" class="secondary-btn">Reset</button></div>
-            <div class="viewer-status" id="viewer-status">Ready to build a progression.</div>
-            <div class="viewer-timeline-controls"><button id="viewer-step-back" class="secondary-btn" title="Step back">◀</button><input id="viewer-scrub" type="range" min="1" max="1" step="1" value="1"><button id="viewer-step-next" class="secondary-btn" title="Step forward">▶</button><span id="viewer-scrub-label">1/1</span></div>
-            <div class="viewer-chart-wrap"><canvas id="viewer-progress-chart"></canvas></div>
+            <div class="viewer-stage">
+                <div class="viewer-stage-heading"><div><span class="viewer-eyebrow">LISTENING OVER TIME</span><h2>Watch your music evolve</h2></div><div class="viewer-status" id="viewer-status">Ready to build a progression.</div></div>
+                <div class="viewer-chart-wrap"><canvas id="viewer-progress-chart" aria-label="Listening progression chart" role="img"></canvas><div id="viewer-bars" class="viewer-bars" hidden aria-label="Listening progression ranking"></div></div>
+                <div class="viewer-timeline-controls"><button id="viewer-step-back" class="secondary-btn" title="Step back" aria-label="Step back">◀</button><input id="viewer-scrub" type="range" min="1" max="1" step="1" value="1" aria-label="Progress through time"><button id="viewer-step-next" class="secondary-btn" title="Step forward" aria-label="Step forward">▶</button><span id="viewer-scrub-label">1 / 1</span></div>
+                <div class="viewer-actions"><button id="viewer-play-btn">▶ Play</button><button id="viewer-pause-btn" class="secondary-btn">Pause</button><button id="viewer-reset-btn" class="secondary-btn">Reset</button><button id="viewer-build-btn" class="secondary-btn">Build</button></div>
+            </div>
         </div>`;
 
     const readControls = () => {
@@ -81,14 +85,14 @@ export function renderViewerTab() {
         }
         viewerState.fromDate = fromDate || firstDate;
         viewerState.toDate = toDate || lastDate;
-        viewerState.speedMs = Math.max(80, Math.min(2000, parseInt(container.querySelector('#viewer-speed')?.value || '450', 10)));
+        viewerState.speedMs = Math.max(80, Math.min(2000, parseInt(container.querySelector('#viewer-speed')?.value || '460', 10)));
         viewerState.lockCamera = !!container.querySelector('#viewer-lock-camera')?.checked;
         return true;
     };
 
     const updateRollingVisibility = () => { const w = container.querySelector('#viewer-rolling-wrap'); if (w) w.style.display = viewerState.valueMode === 'rolling' ? '' : 'none'; };
     const setStatus = (text) => { const el = container.querySelector('#viewer-status'); if (el) el.textContent = text; };
-    const updateScrubber = (step, maxStep) => { const s = container.querySelector('#viewer-scrub'); const l = container.querySelector('#viewer-scrub-label'); if (s) { s.min = '1'; s.max = String(Math.max(1, maxStep)); s.value = String(Math.max(1, Math.min(step, maxStep))); } if (l) l.textContent = `${Math.max(1, Math.min(step, maxStep))}/${Math.max(1, maxStep)}`; };
+    const updateScrubber = (step, maxStep) => { const s = container.querySelector('#viewer-scrub'); const l = container.querySelector('#viewer-scrub-label'); const current = Math.max(1, Math.min(Math.floor(step), maxStep)); if (s) { s.min = '1'; s.max = String(Math.max(1, maxStep)); s.value = String(current); } if (l) l.textContent = `${current} / ${Math.max(1, maxStep)}`; };
     const getYAxisTitle = () => { const u = viewerState.metric === 'plays' ? 'Plays' : viewerState.metric === 'points' ? 'Points' : 'Minutes'; if (viewerState.valueMode === 'accum') return `${u} (accum)`; if (viewerState.valueMode === 'rolling') return `${u} (rolling mean)`; return `${u} (per period)`; };
     const ensureStableColorKeys = (entities) => { entities.forEach(e => { if (!viewerColorKeyToIdx.has(e.key)) { viewerColorKeyToIdx.set(e.key, viewerColorNextIdx); viewerColorNextIdx += 1; } }); };
 
@@ -97,47 +101,104 @@ export function renderViewerTab() {
         if (viewerState.fromDate > viewerState.toDate) { const sw = viewerState.fromDate; viewerState.fromDate = viewerState.toDate; viewerState.toDate = sw; }
         viewerSeries = store.calculateViewerAccumulatedSeries(data, { entityType: viewerState.entityType, metric: viewerState.metric, valueMode: viewerState.valueMode, rollingWindow: viewerState.rollingWindow, granularity: viewerState.granularity, fromDate: viewerState.fromDate, toDate: viewerState.toDate, topX: viewerState.topX });
         viewerPlaybackStep = 0;
-        if (!viewerSeries.labels.length || !viewerSeries.entities.length) { setStatus('No data found for current selection.'); destroyViewerChart(); return false; }
+        if (!viewerSeries.labels.length || !viewerSeries.entities.length) { setStatus('No data found for current selection.'); destroyViewerChart(); container.querySelector('#viewer-bars').replaceChildren(); updateScrubber(1, 1); return false; }
         ensureStableColorKeys(viewerSeries.entities);
+        viewerAxisMax = viewerSeries.entities.reduce((max, entity) =>
+            viewerSeries.seriesByKey[entity.key].reduce((seriesMax, value) => Math.max(seriesMax, value), max), 1) * 1.05;
+        destroyViewerChart();
+        container.querySelector('#viewer-bars').replaceChildren();
         return true;
     };
 
-    const drawViewerChart = (stepCount, full = false) => {
+    const drawViewerChart = (stepCount) => {
         if (!viewerSeries || !viewerSeries.labels.length) return;
         const maxStep = viewerSeries.labels.length;
-        const upto = full ? maxStep : Math.max(1, Math.min(stepCount, maxStep));
-        const labels = viewerSeries.labels.slice(0, upto);
-        const displayLabels = labels.map(label => formatDate(label) || label);
+        const position = Math.max(1, Math.min(stepCount, maxStep)) - 1;
+        const index = Math.floor(position);
+        const fraction = position - index;
         const unit = viewerState.metric === 'plays' ? 'plays' : viewerState.metric === 'points' ? 'pts' : 'min';
-        const pct = Math.round((upto / maxStep) * 100);
         const canvas = container.querySelector('#viewer-progress-chart');
-        if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        if (viewerChartInstance) viewerChartInstance.destroy();
-
-        const ranking = viewerSeries.entities.map(e => ({ ...e, value: (viewerSeries.seriesByKey[e.key] || [0])[upto - 1] || 0 })).sort((a, b) => b.value - a.value);
-        const visibleCount = Math.min(viewerState.topX, ranking.length);
-        const visibleRanking = ranking.slice(0, visibleCount);
-        const fixedAxisMax = viewerState.lockCamera ? (() => { const all = visibleRanking.flatMap(r => viewerSeries.seriesByKey[r.key] || [0]); return Math.max(1, Math.ceil(Math.max(...all, 1) * 1.05)); })() : undefined;
-        let leaderText = '—';
+        const bars = container.querySelector('#viewer-bars');
+        const rankingAt = i => viewerSeries.entities.map(e => ({ ...e, value: viewerSeries.seriesByKey[e.key][i] || 0 })).sort((a, b) => b.value - a.value);
+        const startRanking = rankingAt(index);
+        const endRanking = rankingAt(Math.min(index + 1, maxStep - 1));
+        const ranking = startRanking.map((e, rank) => {
+            const endRank = endRanking.findIndex(item => item.key === e.key);
+            return { ...e, value: e.value + (endRanking[endRank].value - e.value) * fraction, rank: rank + (endRank - rank) * fraction };
+        }).sort((a, b) => b.value - a.value);
+        const fixedAxisMax = viewerState.lockCamera ? viewerAxisMax : undefined;
+        const leader = ranking[0];
+        const leaderText = leader ? `${shortLabel(leader)} (${Math.round(leader.value).toLocaleString()} ${unit})` : '—';
+        canvas.hidden = viewerState.chartType !== 'line';
+        bars.hidden = viewerState.chartType !== 'bar';
+        const chartWrap = container.querySelector('.viewer-chart-wrap');
+        chartWrap.classList.toggle('viewer-bar-mode', viewerState.chartType === 'bar');
+        chartWrap.style.setProperty('--viewer-rows', String(ranking.length));
 
         if (viewerState.chartType === 'line') {
-            const datasets = visibleRanking.map((e, ri) => { const si = viewerColorKeyToIdx.get(e.key) ?? ri; return { label: `#${ri + 1} ${shortLabel(e)}`, data: (viewerSeries.seriesByKey[e.key] || []).slice(0, upto), borderColor: colorOf(si, 1), backgroundColor: colorOf(si, 0.15), borderWidth: 2, fill: false, tension: 0.25, pointRadius: 1.6, pointHoverRadius: 4 }; });
-            const leader = ranking[0]; leaderText = leader ? `${shortLabel(leader)} (${Math.round(leader.value).toLocaleString()} ${unit})` : '—';
-            viewerChartInstance = new Chart(ctx, { type: 'line', data: { labels: displayLabels, datasets }, options: { responsive: true, maintainAspectRatio: false, animation: { duration: 260 }, plugins: { legend: { display: true, position: 'bottom', labels: { color: '#b3b3b3', boxWidth: 10 } }, datalabels: false }, scales: { x: { ticks: { color: '#b3b3b3', maxRotation: 0, autoSkip: true, maxTicksLimit: 12 }, grid: { display: false } }, y: { ticks: { color: '#b3b3b3' }, grid: { color: '#282828' }, max: fixedAxisMax, title: { display: true, text: getYAxisTitle(), color: '#b3b3b3' } } } } });
+            const datasets = ranking.map((e, ri) => {
+                const values = viewerSeries.seriesByKey[e.key];
+                const points = values.slice(0, index + 1).map((value, x) => ({ x, y: value }));
+                if (fraction) points.push({ x: position, y: e.value });
+                const si = viewerColorKeyToIdx.get(e.key) ?? ri;
+                return { label: `#${ri + 1} ${shortLabel(e)}`, data: points, borderColor: colorOf(si), backgroundColor: colorOf(si, 0.15), borderWidth: 2.5, fill: false, tension: 0, pointRadius: maxStep === 1 ? 3 : 0, pointHoverRadius: 4 };
+            });
+            if (!viewerChartInstance) {
+                viewerChartInstance = new Chart(canvas.getContext('2d'), { type: 'line', data: { datasets }, options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: true, position: 'bottom', labels: { color: '#b3b3b3', boxWidth: 10 } }, datalabels: false }, scales: { x: { type: 'linear', min: 0, max: Math.max(1, maxStep - 1), ticks: { color: '#b3b3b3', maxRotation: 0, maxTicksLimit: 8, precision: 0, callback: value => formatDate(viewerSeries.labels[value]) || viewerSeries.labels[value] || '' }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: '#b3b3b3' }, grid: { color: '#282828' }, max: fixedAxisMax, title: { display: true, text: getYAxisTitle(), color: '#b3b3b3' } } } } });
+            } else {
+                viewerChartInstance.data.datasets = datasets;
+                viewerChartInstance.options.scales.y.max = fixedAxisMax;
+                viewerChartInstance.update('none');
+            }
         } else {
-            const barLabels = visibleRanking.map((r, i) => `#${i + 1} ${shortLabel(r)}`);
-            const barValues = visibleRanking.map(r => r.value);
-            const barColors = visibleRanking.map(r => colorOf(viewerColorKeyToIdx.get(r.key) ?? 0, 0.78));
-            const leader = ranking[0]; leaderText = leader ? `${shortLabel(leader)} (${Math.round(leader.value).toLocaleString()} ${unit})` : '—';
-            viewerChartInstance = new Chart(ctx, { type: 'bar', data: { labels: barLabels, datasets: [{ data: barValues, backgroundColor: barColors, borderColor: visibleRanking.map(r => colorOf(viewerColorKeyToIdx.get(r.key) ?? 0, 1)), borderWidth: 1, borderRadius: 4 }] }, options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: { duration: Math.min(420, Math.max(120, Math.round(viewerState.speedMs * 0.7))) }, plugins: { legend: { display: false }, datalabels: false }, scales: { y: { ticks: { color: '#b3b3b3' }, grid: { display: false } }, x: { ticks: { color: '#b3b3b3' }, grid: { color: '#282828' }, max: fixedAxisMax, title: { display: true, text: getYAxisTitle(), color: '#b3b3b3' } } } } });
+            const max = fixedAxisMax || Math.max(1, ...ranking.map(e => e.value)) * 1.05;
+            ranking.forEach(e => {
+                let row = [...bars.children].find(child => child.dataset.key === e.key);
+                if (!row) {
+                    row = document.createElement('div');
+                    row.className = 'viewer-bar-row';
+                    row.dataset.key = e.key;
+                    const label = document.createElement('div');
+                    label.className = 'viewer-bar-label';
+                    const track = document.createElement('div');
+                    track.className = 'viewer-bar-track';
+                    const fill = document.createElement('div');
+                    fill.className = 'viewer-bar-fill';
+                    track.appendChild(fill);
+                    const value = document.createElement('div');
+                    value.className = 'viewer-bar-value';
+                    row.append(label, track, value);
+                    bars.appendChild(row);
+                }
+                row.style.top = `${e.rank * 100 / ranking.length}%`;
+                row.children[0].textContent = shortLabel(e);
+                row.children[0].title = e.subtitle ? `${e.name} - ${e.subtitle}` : e.name;
+                row.children[1].firstChild.style.width = `${Math.max(0, e.value / max * 100)}%`;
+                row.children[1].firstChild.style.backgroundColor = colorOf(viewerColorKeyToIdx.get(e.key) ?? 0);
+                row.children[2].textContent = `${Math.round(e.value).toLocaleString()} ${unit}`;
+            });
         }
-        updateScrubber(upto, maxStep);
-        setStatus(`Progress ${upto}/${maxStep} (${pct}%) · ${displayLabels[displayLabels.length - 1] || '-'} · Leader: ${leaderText}`);
+        updateScrubber(stepCount, maxStep);
+        setStatus(`${formatDate(viewerSeries.labels[index]) || viewerSeries.labels[index]} · Leader: ${leaderText}`);
     };
 
-    const playViewer = () => { if (!viewerSeries || !viewerSeries.labels.length) { if (!buildSeries()) return; } if (viewerPlaybackStep >= viewerSeries.labels.length) viewerPlaybackStep = 0; stopViewerPlayback(); viewerPlaybackTimer = setInterval(() => { viewerPlaybackStep += 1; drawViewerChart(viewerPlaybackStep); if (viewerPlaybackStep >= viewerSeries.labels.length) stopViewerPlayback(); }, viewerState.speedMs); };
-    const buildFull = () => { stopViewerPlayback(); if (!buildSeries()) return; viewerPlaybackStep = viewerSeries.labels.length; drawViewerChart(viewerPlaybackStep, true); };
+    const playViewer = () => {
+        if (!viewerSeries || !viewerSeries.labels.length) { if (!buildSeries()) return; }
+        if (viewerPlaybackFrame !== null) return;
+        if (viewerPlaybackStep >= viewerSeries.labels.length || viewerPlaybackStep < 1) viewerPlaybackStep = 1;
+        drawViewerChart(viewerPlaybackStep);
+        if (viewerSeries.labels.length === 1) return;
+        const tick = time => {
+            if (!container.closest('.tab-content')?.classList.contains('active')) { stopViewerPlayback(); return; }
+            if (viewerLastFrameTime !== null) viewerPlaybackStep = Math.min(viewerSeries.labels.length, viewerPlaybackStep + (time - viewerLastFrameTime) / viewerState.speedMs);
+            viewerLastFrameTime = time;
+            drawViewerChart(viewerPlaybackStep);
+            if (viewerPlaybackStep >= viewerSeries.labels.length) { stopViewerPlayback(); return; }
+            viewerPlaybackFrame = requestAnimationFrame(tick);
+        };
+        viewerPlaybackFrame = requestAnimationFrame(tick);
+    };
+    const buildFull = () => { stopViewerPlayback(); if (!buildSeries()) return; viewerPlaybackStep = viewerSeries.labels.length; drawViewerChart(viewerPlaybackStep); };
     const resetViewer = () => { stopViewerPlayback(); if (!viewerSeries || !viewerSeries.labels.length) { if (!buildSeries()) return; } viewerPlaybackStep = 1; drawViewerChart(viewerPlaybackStep); };
 
     ['viewer-entity-type', 'viewer-topx', 'viewer-metric', 'viewer-granularity', 'viewer-chart-type', 'viewer-from', 'viewer-to'].forEach(id => {
@@ -145,19 +206,19 @@ export function renderViewerTab() {
     });
     container.querySelector('#viewer-value-mode')?.addEventListener('change', () => { readControls(); updateRollingVisibility(); buildFull(); });
     container.querySelector('#viewer-rolling-window')?.addEventListener('change', () => { readControls(); buildFull(); });
-    container.querySelector('#viewer-speed')?.addEventListener('input', (e) => { viewerState.speedMs = parseInt(e.target.value || '450', 10); const lbl = container.querySelector('#viewer-speed-label'); if (lbl) lbl.textContent = `${viewerState.speedMs} ms`; if (viewerPlaybackTimer) playViewer(); });
+    container.querySelector('#viewer-speed')?.addEventListener('input', (e) => { viewerState.speedMs = parseInt(e.target.value || '460', 10); const lbl = container.querySelector('#viewer-speed-label'); if (lbl) lbl.textContent = `${viewerState.speedMs} ms`; });
     container.querySelector('#viewer-lock-camera')?.addEventListener('change', () => { readControls(); if (!viewerSeries || !viewerSeries.labels.length) { buildFull(); return; } drawViewerChart(Math.max(1, viewerPlaybackStep || 1)); });
     container.querySelector('#viewer-build-btn')?.addEventListener('click', buildFull);
-    container.querySelector('#viewer-play-btn')?.addEventListener('click', () => { readControls(); playViewer(); });
+    container.querySelector('#viewer-play-btn')?.addEventListener('click', () => { if (readControls()) playViewer(); });
     container.querySelector('#viewer-pause-btn')?.addEventListener('click', stopViewerPlayback);
     container.querySelector('#viewer-reset-btn')?.addEventListener('click', () => { readControls(); resetViewer(); });
     container.querySelector('#viewer-scrub')?.addEventListener('input', (e) => { if (!viewerSeries || !viewerSeries.labels.length) return; stopViewerPlayback(); viewerPlaybackStep = Math.max(1, Math.min(viewerSeries.labels.length, parseInt(e.target.value || '1', 10))); drawViewerChart(viewerPlaybackStep); });
-    container.querySelector('#viewer-step-back')?.addEventListener('click', () => { if (!viewerSeries || !viewerSeries.labels.length) return; stopViewerPlayback(); viewerPlaybackStep = Math.max(1, (viewerPlaybackStep || 1) - 1); drawViewerChart(viewerPlaybackStep); });
-    container.querySelector('#viewer-step-next')?.addEventListener('click', () => { if (!viewerSeries || !viewerSeries.labels.length) return; stopViewerPlayback(); viewerPlaybackStep = Math.min(viewerSeries.labels.length, (viewerPlaybackStep || 0) + 1); drawViewerChart(viewerPlaybackStep); });
+    container.querySelector('#viewer-step-back')?.addEventListener('click', () => { if (!viewerSeries || !viewerSeries.labels.length) return; stopViewerPlayback(); viewerPlaybackStep = Math.max(1, Math.ceil(viewerPlaybackStep) - 1); drawViewerChart(viewerPlaybackStep); });
+    container.querySelector('#viewer-step-next')?.addEventListener('click', () => { if (!viewerSeries || !viewerSeries.labels.length) return; stopViewerPlayback(); viewerPlaybackStep = Math.min(viewerSeries.labels.length, Math.floor(viewerPlaybackStep) + 1); drawViewerChart(viewerPlaybackStep); });
 
     updateRollingVisibility();
     buildFull();
 }
 
-function stopViewerPlayback() { if (viewerPlaybackTimer) { clearInterval(viewerPlaybackTimer); viewerPlaybackTimer = null; } }
+function stopViewerPlayback() { if (viewerPlaybackFrame !== null) cancelAnimationFrame(viewerPlaybackFrame); viewerPlaybackFrame = null; viewerLastFrameTime = null; }
 function destroyViewerChart() { if (viewerChartInstance) { viewerChartInstance.destroy(); viewerChartInstance = null; } }
