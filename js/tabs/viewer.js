@@ -7,6 +7,7 @@ let viewerChartInstance = null;
 let viewerPlaybackFrame = null;
 let viewerLastFrameTime = null;
 let viewerPlaybackStep = 0;
+let viewerExport = null;
 let viewerSeries = null;
 let viewerAxisMax = 1;
 let viewerColorKeyToIdx = new Map();
@@ -30,6 +31,7 @@ const shortLabel = (e) => { const t = e.subtitle ? `${e.name} - ${e.subtitle}` :
 export function renderViewerTab() {
     const container = document.getElementById('viewer-content');
     if (!container) return;
+    if (viewerExport) viewerExport.cancel('Export cancelled because the viewer was rebuilt.');
     stopViewerPlayback();
     destroyViewerChart();
 
@@ -61,7 +63,8 @@ export function renderViewerTab() {
                 <div class="viewer-stage-heading"><div><span class="viewer-eyebrow">LISTENING OVER TIME</span><h2>Watch your music evolve</h2></div><div class="viewer-status" id="viewer-status">Ready to build a progression.</div></div>
                 <div class="viewer-chart-wrap"><canvas id="viewer-progress-chart" aria-label="Listening progression chart" role="img"></canvas><div id="viewer-bars" class="viewer-bars" hidden aria-label="Listening progression ranking"></div></div>
                 <div class="viewer-timeline-controls"><button id="viewer-step-back" class="secondary-btn" title="Step back" aria-label="Step back">◀</button><input id="viewer-scrub" type="range" min="1" max="1" step="1" value="1" aria-label="Progress through time"><button id="viewer-step-next" class="secondary-btn" title="Step forward" aria-label="Step forward">▶</button><span id="viewer-scrub-label">1 / 1</span></div>
-                <div class="viewer-actions"><button id="viewer-play-btn">▶ Play</button><button id="viewer-pause-btn" class="secondary-btn">Pause</button><button id="viewer-reset-btn" class="secondary-btn">Reset</button><button id="viewer-build-btn" class="secondary-btn">Build</button></div>
+                <div class="viewer-actions"><button id="viewer-play-btn">▶ Play</button><button id="viewer-pause-btn" class="secondary-btn">Pause</button><button id="viewer-reset-btn" class="secondary-btn">Reset</button><button id="viewer-build-btn" class="secondary-btn">Build</button><button id="viewer-export-btn" class="secondary-btn">↓ Export video</button><button id="viewer-export-cancel" class="secondary-btn" hidden>Cancel export</button></div>
+                <p id="viewer-export-status" class="viewer-export-status" role="status">Export the full animation as a WebM video at the selected speed.</p>
             </div>
         </div>`;
 
@@ -179,7 +182,12 @@ export function renderViewerTab() {
             });
         }
         updateScrubber(stepCount, maxStep);
-        setStatus(`${formatDate(viewerSeries.labels[index]) || viewerSeries.labels[index]} · Leader: ${leaderText}`);
+        const dateLabel = formatDate(viewerSeries.labels[index]) || viewerSeries.labels[index];
+        setStatus(`${dateLabel} · Leader: ${leaderText}`);
+        if (viewerExport) {
+            drawExportFrame(viewerExport.context, canvas, ranking, fixedAxisMax, unit, dateLabel, maxStep === 1 ? 1 : position / (maxStep - 1));
+            viewerExport.track?.requestFrame();
+        }
     };
 
     const playViewer = () => {
@@ -201,6 +209,110 @@ export function renderViewerTab() {
     const buildFull = () => { stopViewerPlayback(); if (!buildSeries()) return; viewerPlaybackStep = viewerSeries.labels.length; drawViewerChart(viewerPlaybackStep); };
     const resetViewer = () => { stopViewerPlayback(); if (!viewerSeries || !viewerSeries.labels.length) { if (!buildSeries()) return; } viewerPlaybackStep = 1; drawViewerChart(viewerPlaybackStep); };
 
+    const exportVideo = () => {
+        const status = container.querySelector('#viewer-export-status');
+        if (!readControls()) return;
+        if (!viewerSeries || !viewerSeries.labels.length) { if (!buildSeries()) return; }
+        if (viewerExport) return;
+        const exportCanvas = document.createElement('canvas');
+        exportCanvas.width = 1280;
+        exportCanvas.height = 720;
+        if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function' || typeof exportCanvas.captureStream !== 'function') {
+            status.textContent = 'Video export is not supported by this browser. Try a browser with WebM recording support.';
+            return;
+        }
+        const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+        if (!mimeType) {
+            status.textContent = 'This browser cannot record WebM video.';
+            return;
+        }
+        const context = exportCanvas.getContext('2d');
+        if (!context) { status.textContent = 'Could not create the video canvas.'; return; }
+        exportCanvas.className = 'viewer-export-preview';
+        exportCanvas.setAttribute('aria-hidden', 'true');
+        container.querySelector('.viewer-chart-wrap').appendChild(exportCanvas);
+
+        stopViewerPlayback();
+        const previousStep = viewerPlaybackStep;
+        const cancelButton = container.querySelector('#viewer-export-cancel');
+        const controls = [...container.querySelectorAll('button, input, select')].filter(el => el !== cancelButton);
+        const previousDisabled = controls.map(el => el.disabled);
+        let stream;
+        let recorder;
+        let track;
+        try {
+            stream = exportCanvas.captureStream(0);
+            track = stream.getVideoTracks()[0];
+            if (!track || typeof track.requestFrame !== 'function') {
+                stream.getTracks().forEach(item => item.stop());
+                stream = exportCanvas.captureStream(30);
+                track = null;
+            }
+            recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5000000 });
+            recorder.start();
+        } catch (error) {
+            if (stream) stream.getTracks().forEach(track => track.stop());
+            exportCanvas.remove();
+            status.textContent = `Could not start video export: ${error.message}`;
+            return;
+        }
+        const chunks = [];
+        let frame = null;
+        let startTime = null;
+        let completed = false;
+        let finished = false;
+        const duration = Math.max(0, viewerSeries.labels.length - 1) * viewerState.speedMs;
+        const onVisibilityChange = () => { if (document.hidden) finish(false, 'Export cancelled because the browser tab was hidden.'); };
+        const finish = (success, message) => {
+            if (finished) return;
+            finished = true;
+            completed = success;
+            if (frame !== null) cancelAnimationFrame(frame);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            viewerExport = null;
+            viewerPlaybackStep = previousStep;
+            cancelButton.hidden = true;
+            drawViewerChart(viewerPlaybackStep);
+            status.textContent = message;
+            if (recorder.state !== 'inactive') recorder.stop();
+        };
+        recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+        recorder.onerror = event => finish(false, `Video recording failed: ${event.error?.message || 'unknown recorder error'}`);
+        recorder.onstop = () => {
+            if (!finished) finish(false, 'Video recording stopped unexpectedly.');
+            stream.getTracks().forEach(track => track.stop());
+            exportCanvas.remove();
+            controls.forEach((el, i) => { el.disabled = previousDisabled[i]; });
+            if (!completed) return;
+            const blob = new Blob(chunks, { type: 'video/webm' });
+            if (!blob.size) { status.textContent = 'Video export failed: the recording was empty.'; return; }
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'spotify-viewer.webm';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            status.textContent = 'Video ready: spotify-viewer.webm';
+        };
+        viewerExport = { context, track, cancel: message => finish(false, message) };
+        controls.forEach(el => { el.disabled = true; });
+        cancelButton.hidden = false;
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        viewerPlaybackStep = 1;
+        drawViewerChart(viewerPlaybackStep);
+        status.textContent = `Recording ${((duration + 1000) / 1000).toFixed(1)} seconds in real time. Keep this tab open.`;
+        const tick = time => {
+            if (!container.closest('.tab-content')?.classList.contains('active')) { finish(false, 'Export cancelled because you left the Viewer tab.'); return; }
+            if (startTime === null) startTime = time;
+            const elapsed = time - startTime;
+            viewerPlaybackStep = duration ? 1 + Math.min(duration, Math.max(0, elapsed - 500)) / viewerState.speedMs : 1;
+            drawViewerChart(viewerPlaybackStep);
+            if (elapsed >= duration + 1000) { finish(true, 'Finishing video…'); return; }
+            frame = requestAnimationFrame(tick);
+        };
+        frame = requestAnimationFrame(tick);
+    };
+
     ['viewer-entity-type', 'viewer-topx', 'viewer-metric', 'viewer-granularity', 'viewer-chart-type', 'viewer-from', 'viewer-to'].forEach(id => {
         container.querySelector(`#${id}`)?.addEventListener('change', () => { readControls(); buildFull(); });
     });
@@ -212,6 +324,8 @@ export function renderViewerTab() {
     container.querySelector('#viewer-play-btn')?.addEventListener('click', () => { if (readControls()) playViewer(); });
     container.querySelector('#viewer-pause-btn')?.addEventListener('click', stopViewerPlayback);
     container.querySelector('#viewer-reset-btn')?.addEventListener('click', () => { readControls(); resetViewer(); });
+    container.querySelector('#viewer-export-btn')?.addEventListener('click', exportVideo);
+    container.querySelector('#viewer-export-cancel')?.addEventListener('click', () => viewerExport?.cancel('Video export cancelled.'));
     container.querySelector('#viewer-scrub')?.addEventListener('input', (e) => { if (!viewerSeries || !viewerSeries.labels.length) return; stopViewerPlayback(); viewerPlaybackStep = Math.max(1, Math.min(viewerSeries.labels.length, parseInt(e.target.value || '1', 10))); drawViewerChart(viewerPlaybackStep); });
     container.querySelector('#viewer-step-back')?.addEventListener('click', () => { if (!viewerSeries || !viewerSeries.labels.length) return; stopViewerPlayback(); viewerPlaybackStep = Math.max(1, Math.ceil(viewerPlaybackStep) - 1); drawViewerChart(viewerPlaybackStep); });
     container.querySelector('#viewer-step-next')?.addEventListener('click', () => { if (!viewerSeries || !viewerSeries.labels.length) return; stopViewerPlayback(); viewerPlaybackStep = Math.min(viewerSeries.labels.length, Math.floor(viewerPlaybackStep) + 1); drawViewerChart(viewerPlaybackStep); });
@@ -222,3 +336,49 @@ export function renderViewerTab() {
 
 function stopViewerPlayback() { if (viewerPlaybackFrame !== null) cancelAnimationFrame(viewerPlaybackFrame); viewerPlaybackFrame = null; viewerLastFrameTime = null; }
 function destroyViewerChart() { if (viewerChartInstance) { viewerChartInstance.destroy(); viewerChartInstance = null; } }
+
+function drawExportFrame(ctx, chartCanvas, ranking, fixedAxisMax, unit, dateLabel, progress) {
+    ctx.fillStyle = '#121212';
+    ctx.fillRect(0, 0, 1280, 720);
+    ctx.fillStyle = '#1DB954';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('SPOTIFY STATS  /  VIEWER', 48, 48);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(`${viewerState.entityType.toUpperCase()} · ${viewerState.metric.toUpperCase()} · ${viewerState.valueMode.toUpperCase()}`, 48, 88, 820);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#b3b3b3';
+    ctx.font = '22px sans-serif';
+    ctx.fillText(dateLabel, 1232, 88, 300);
+    if (viewerState.chartType === 'line') {
+        const scale = Math.min(1184 / chartCanvas.width, 520 / chartCanvas.height);
+        const width = chartCanvas.width * scale, height = chartCanvas.height * scale;
+        ctx.drawImage(chartCanvas, (1280 - width) / 2, 120 + (520 - height) / 2, width, height);
+    } else {
+        const max = fixedAxisMax || Math.max(1, ...ranking.map(e => e.value)) * 1.05;
+        const rowHeight = 520 / ranking.length;
+        ranking.forEach(e => {
+            const y = 120 + e.rank * rowHeight;
+            const barHeight = Math.min(25, rowHeight * 0.55);
+            const barY = y + (rowHeight - barHeight) / 2;
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'right';
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `${Math.min(18, rowHeight * 0.55)}px sans-serif`;
+            ctx.fillText(shortLabel(e), 330, y + rowHeight / 2, 280);
+            ctx.fillStyle = '#262626';
+            ctx.fillRect(350, barY, 680, barHeight);
+            ctx.fillStyle = colorOf(viewerColorKeyToIdx.get(e.key) ?? 0);
+            ctx.fillRect(350, barY, Math.max(0, Math.min(680, e.value / max * 680)), barHeight);
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#dddddd';
+            ctx.fillText(`${Math.round(e.value).toLocaleString()} ${unit}`, 1045, y + rowHeight / 2, 185);
+        });
+        ctx.textBaseline = 'alphabetic';
+    }
+    ctx.fillStyle = '#333333';
+    ctx.fillRect(48, 675, 1184, 6);
+    ctx.fillStyle = '#1DB954';
+    ctx.fillRect(48, 675, 1184 * progress, 6);
+}

@@ -576,6 +576,10 @@ Filtered music dataset with user-selected parameters.
 - scrubber + step navigation
 - chart mode line/bar
 - lock camera scaling option (fixed across the selected series)
+- export the complete line or bar animation as a silent 1280×720 WebM video,
+  at the selected playback speed; recording runs in real time in the browser.
+  Keep the Viewer and browser tab open during export. WebM/MediaRecorder and
+  canvas capture support are required; the export can be cancelled.
 
 ## Podcasts
 

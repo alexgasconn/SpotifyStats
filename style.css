@@ -3747,6 +3747,18 @@ header {
     padding: 0.52rem 0.95rem;
 }
 
+.viewer-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.viewer-export-status {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    line-height: 1.5;
+    margin: 0.65rem 0 0;
+}
+
 #viewer-play-btn {
     background: var(--green);
     color: #101010;
@@ -4440,6 +4452,16 @@ header {
     margin-top: 1rem;
     position: relative;
     height: clamp(360px, 45vw, 520px);
+}
+
+.viewer-export-preview {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #121212;
+    pointer-events: none;
 }
 
 #viewer-progress-chart {

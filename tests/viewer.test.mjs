@@ -27,17 +27,20 @@ class Element {
     get firstChild() { return this.children[0]; }
     getContext() { return {}; }
     closest() { return this; }
+    setAttribute() {}
+    remove() {}
     setCustomValidity() {}
     reportValidity() {}
 }
 
-function viewer(seriesOverride) {
+function viewer(seriesOverride, options = {}) {
     const controls = new Map();
     const container = new Element('viewer-content');
     container.querySelector = selector => {
         if (!controls.has(selector)) controls.set(selector, new Element(selector));
         return controls.get(selector);
     };
+    container.querySelectorAll = () => [...controls.values()];
     const values = {
         '#viewer-entity-type': 'artist', '#viewer-topx': '2', '#viewer-metric': 'plays',
         '#viewer-value-mode': 'accum', '#viewer-rolling-window': '4', '#viewer-granularity': 'month',
@@ -49,6 +52,30 @@ function viewer(seriesOverride) {
     const frames = new Map();
     let nextFrame = 0;
     const charts = [];
+    const text = [];
+    const stoppedTracks = [];
+    const downloads = [];
+    let activeRecorder;
+    const canvasContext = {
+        fillRect() {}, drawImage() {},
+        fillText(value) { text.push(value); }
+    };
+    const track = { stop: () => stoppedTracks.push(true), requestFrame() {} };
+    const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+    class Recorder {
+        static isTypeSupported(type) { return options.unsupported ? false : type === 'video/webm;codecs=vp8'; }
+        constructor() { this.state = 'inactive'; activeRecorder = this; }
+        start() { if (options.startError) throw new Error('test failure'); this.state = 'recording'; }
+        stop() {
+            this.state = 'inactive';
+            if (options.delayedStop) return;
+            this.flush();
+        }
+        flush() {
+            this.ondataavailable?.({ data: new Blob(['video']) });
+            this.onstop?.();
+        }
+    }
     class Chart {
         constructor(_context, config) { Object.assign(this, config); charts.push(this); }
         update() { this.updates = (this.updates || 0) + 1; }
@@ -62,17 +89,33 @@ function viewer(seriesOverride) {
     const context = {
         Chart, store: { calculateViewerAccumulatedSeries: () => series },
         formatDate: value => value, parseDateInput: value => value,
-        document: { getElementById: () => container, createElement: () => new Element() },
+        document: {
+            getElementById: () => container,
+            createElement: tag => {
+                const element = new Element();
+                if (tag === 'canvas' && options.recording) {
+                    element.getContext = () => canvasContext;
+                    element.captureStream = () => stream;
+                }
+                if (tag === 'a') element.click = () => downloads.push(element.download);
+                return element;
+            },
+            addEventListener() {}, removeEventListener() {}
+        },
         window: { spotifyData: { filtered: [
             { date: '2025-01-01', trackName: 'one' }, { date: '2025-03-01', trackName: 'two' }
         ] } },
         requestAnimationFrame: callback => { const id = ++nextFrame; frames.set(id, callback); return id; },
-        cancelAnimationFrame: id => frames.delete(id)
+        cancelAnimationFrame: id => frames.delete(id),
+        MediaRecorder: Recorder, Blob,
+        URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
+        setTimeout() {}
     };
     vm.runInNewContext(source, context);
     context.renderViewerTab();
     return {
-        get: selector => container.querySelector(selector), charts, frames,
+        get: selector => container.querySelector(selector), charts, frames, downloads, stoppedTracks, text,
+        flushRecording: () => activeRecorder.flush(),
         tick(time) {
             const [id, callback] = frames.entries().next().value;
             frames.delete(id);
@@ -148,4 +191,57 @@ test('a single period renders without scheduling playback', () => {
     v.get('#viewer-play-btn').fire('click');
     assert.equal(v.frames.size, 0);
     assert.equal(v.charts[0].data.datasets[0].data[0].y, 10);
+});
+
+test('exports a complete bar animation and restores the previous playback position', () => {
+    const v = viewer(undefined, { recording: true });
+    v.get('#viewer-chart-type').value = 'bar';
+    v.get('#viewer-chart-type').fire('change');
+    v.get('#viewer-scrub').value = '2';
+    v.get('#viewer-scrub').fire('input');
+    v.get('#viewer-export-btn').fire('click');
+    assert.equal(v.get('#viewer-export-cancel').hidden, false);
+    v.tick(0);
+    v.tick(550);
+    assert.ok(v.text.includes('15 plays'));
+    v.tick(1200);
+    assert.deepEqual(v.downloads, ['spotify-viewer.webm']);
+    assert.equal(v.stoppedTracks.length, 1);
+    assert.equal(v.get('#viewer-scrub').value, '2');
+    assert.equal(v.get('#viewer-export-cancel').hidden, true);
+});
+
+test('cancelling an export stops recording without downloading', () => {
+    const v = viewer(undefined, { recording: true });
+    v.get('#viewer-export-btn').fire('click');
+    v.get('#viewer-export-cancel').fire('click');
+    assert.equal(v.frames.size, 0);
+    assert.deepEqual(v.downloads, []);
+    assert.equal(v.stoppedTracks.length, 1);
+    assert.match(v.get('#viewer-export-status').textContent, /cancelled/);
+});
+
+test('recorded tracks stay live until the recorder delivers its final data', () => {
+    const v = viewer(undefined, { recording: true, delayedStop: true });
+    v.get('#viewer-export-btn').fire('click');
+    v.tick(0);
+    v.tick(1200);
+    assert.equal(v.stoppedTracks.length, 0);
+    assert.equal(v.get('#viewer-export-btn').disabled, true);
+    assert.deepEqual(v.downloads, []);
+    v.flushRecording();
+    assert.equal(v.stoppedTracks.length, 1);
+    assert.deepEqual(v.downloads, ['spotify-viewer.webm']);
+    assert.equal(v.get('#viewer-export-btn').disabled, undefined);
+});
+
+test('unsupported or failed recording reports an error without starting playback', () => {
+    for (const options of [{}, { recording: true, unsupported: true }, { recording: true, startError: true }]) {
+        const v = viewer(undefined, options);
+        v.get('#viewer-export-btn').fire('click');
+        assert.match(v.get('#viewer-export-status').textContent, /not supported|cannot record|Could not start/);
+        assert.equal(v.frames.size, 0);
+        assert.deepEqual(v.downloads, []);
+        if (options.startError) assert.equal(v.stoppedTracks.length, 1);
+    }
 });
