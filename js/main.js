@@ -82,6 +82,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function readConfig() {
         return {
             minPlayMs: readNumericSetting('cfg-min-play', 30, 0, 300) * 1000,
+            maxPlayMs: readNumericSetting('cfg-max-play', 15, 1, 1440) * 60000,
             skipMode: document.getElementById('cfg-skip-mode')?.value || 'both',
             skipThresholdMs: readNumericSetting('cfg-skip-threshold', 30, 1, 300) * 1000,
             topN: readNumericSetting('cfg-top-n', 10, 3, 50),

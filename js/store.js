@@ -7,6 +7,7 @@ import { formatDate, formatDateTime } from './utils.js';
 
 const DEFAULT_CONFIG = Object.freeze({
     minPlayMs: 30000,
+    maxPlayMs: 900000,
     skipMode: 'both',
     skipThresholdMs: 30000,
     includePodcasts: true,
@@ -50,6 +51,7 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
         ...DEFAULT_CONFIG,
         ...config,
         minPlayMs: clampNumber(config.minPlayMs, 0, 86400000, DEFAULT_CONFIG.minPlayMs),
+        maxPlayMs: clampNumber(config.maxPlayMs, 60000, 86400000, DEFAULT_CONFIG.maxPlayMs),
         skipThresholdMs: clampNumber(config.skipThresholdMs, 0, 86400000, DEFAULT_CONFIG.skipThresholdMs),
         topN: clampNumber(config.topN, 1, 100, DEFAULT_CONFIG.topN),
         streakGapDays: clampNumber(config.streakGapDays, 1, 30, DEFAULT_CONFIG.streakGapDays),
@@ -172,6 +174,7 @@ function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
     if (!Number.isFinite(ts.getTime())) return null;
 
     const isPodcast = !!(entry.episode_name && entry.episode_show_name);
+    if (!isPodcast && msPlayed > _cfg.maxPlayMs) return null;
     if (isPodcast && !_cfg.includePodcasts) return null;
 
     const isOffline = !!(entry.offline);

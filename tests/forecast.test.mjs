@@ -145,6 +145,22 @@ test('Forecast import retains short plays without changing existing dashboard fi
     } finally { globalThis.JSZip = previous; }
 });
 
+test('configured maximum music play duration excludes AFK records but leaves podcasts intact', async () => {
+    const previous = globalThis.JSZip;
+    const raw = [
+        { ts: '2025-01-01T12:00:00Z', ms_played: 15 * 60000, master_metadata_track_name: 'At threshold', master_metadata_album_artist_name: 'Artist' },
+        { ts: '2025-01-01T12:01:00Z', ms_played: 16 * 60000, master_metadata_track_name: 'Too long', master_metadata_album_artist_name: 'Artist' },
+        { ts: '2025-01-01T12:02:00Z', ms_played: 30 * 60000, episode_name: 'Episode', episode_show_name: 'Show' }
+    ];
+    globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => JSON.stringify(raw) }) }; } };
+    try {
+        const dashboard = await processSpotifyZip({}, { minPlayMs: 0, maxPlayMs: 15 * 60000 });
+        assert.deepEqual(dashboard.map(entry => entry.trackName || entry.episodeName), ['At threshold', 'Episode']);
+        assert.deepEqual(getForecastData().map(entry => entry.trackName || entry.episodeName), ['At threshold', 'Episode']);
+        assert.equal(getConfig().maxPlayMs, 15 * 60000);
+    } finally { globalThis.JSZip = previous; }
+});
+
 test('track version merging is opt-in and removes only supported trailing version labels', async () => {
     const previous = globalThis.JSZip;
     const raw = [

@@ -54,6 +54,15 @@
                         </div>
 
                         <div class="setting-item">
+                            <label for="cfg-max-play">Maximum music play duration</label>
+                            <div class="setting-input-row">
+                                <input type="number" id="cfg-max-play" min="1" max="1440" value="15">
+                                <span class="setting-unit">minutes</span>
+                            </div>
+                            <small>Music plays longer than this are discarded to reduce AFK records. Recommended: 15 minutes. Podcasts are unaffected.</small>
+                        </div>
+
+                        <div class="setting-item">
                             <label for="cfg-skip-mode">Skip detection method</label>
                             <select id="cfg-skip-mode">
                                 <option value="reason">Spotify end reason only</option>

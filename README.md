@@ -99,6 +99,7 @@ The pipeline maps each record into a canonical event object with fields includin
 - malformed entries and invalid timestamps are dropped individually
 - malformed JSON files or non-array payloads abort processing with a clear error
 - entries below configured minimum play time are discarded
+- music plays longer than the configured maximum duration (15 minutes by default) are discarded; podcasts are unaffected
 
 ### Not used in primary runtime
 
@@ -236,6 +237,7 @@ Tab modules request derived datasets and route them into Chart.js render functio
 Read from upload settings and injected into store config:
 
 - minimum counted play duration
+- maximum music play duration
 - skip detection mode and threshold
 - top-N sizes
 - streak gap threshold
@@ -892,6 +894,7 @@ The Streamlit app and browser app are separate implementations. The browser app 
 Upload-time settings control ingestion semantics:
 
 - `Minimum play time to count` (seconds)
+- `Maximum music play duration` (minutes; defaults to the recommended 15-minute AFK filter)
 - `Skip detection method`:
   - reason-only
   - time-only
