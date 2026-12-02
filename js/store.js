@@ -17,6 +17,7 @@ const DEFAULT_CONFIG = Object.freeze({
     streakGapDays: 1,
     f1MinutesWeight: 50,
     mergeTrackVersions: false,
+    excludeAfkLikeSessions: false,
 });
 
 // Config is set per-load and used by processEntry via closure
@@ -56,7 +57,8 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
         topN: clampNumber(config.topN, 1, 100, DEFAULT_CONFIG.topN),
         streakGapDays: clampNumber(config.streakGapDays, 1, 30, DEFAULT_CONFIG.streakGapDays),
         f1MinutesWeight: clampNumber(config.f1MinutesWeight, 0, 100, DEFAULT_CONFIG.f1MinutesWeight),
-        skipMode: ['reason', 'time', 'both'].includes(config.skipMode) ? config.skipMode : DEFAULT_CONFIG.skipMode
+        skipMode: ['reason', 'time', 'both'].includes(config.skipMode) ? config.skipMode : DEFAULT_CONFIG.skipMode,
+        excludeAfkLikeSessions: config.excludeAfkLikeSessions === true
     };
 
     const report = (pct, msg) => {
@@ -125,10 +127,21 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
         throw new Error('No plays match the current analysis settings. Lower the minimum play time or include the excluded content types.');
     }
 
+    const forecastData = _cfg.excludeAfkLikeSessions
+        ? filterAfkLikeSessions(forecastEntries)
+        : forecastEntries;
+    const retainedEntries = _cfg.excludeAfkLikeSessions ? new Set(forecastData) : null;
+    const filteredData = retainedEntries
+        ? processedData.filter(entry => retainedEntries.has(entry))
+        : processedData;
+    if (!filteredData.length) {
+        throw new Error('No plays remain after excluding AFK-like sessions. Disable the detector or adjust the analysis settings.');
+    }
+
     report(80, 'Sorting timeline and finalizing data...');
     await new Promise(resolve => setTimeout(resolve, 0));
-    const sorted = processedData.sort(compareEntries);
-    _forecastData = forecastEntries.sort(compareEntries);
+    const sorted = filteredData.sort(compareEntries);
+    _forecastData = forecastData.sort(compareEntries);
 
     report(90, 'Data processing complete. Preparing dashboard...');
     return sorted;
@@ -2471,6 +2484,49 @@ export function calculateListeningSessions(data, gapMinutes = 30) {
     sessions.push(currentSession);
 
     return sessions;
+}
+
+const AFK_MIN_SESSION_MINUTES = 45;
+const AFK_SCORE_THRESHOLD = 75;
+const AFK_CONTINUOUS_GAP_MS = 2 * 60 * 1000;
+
+export function filterAfkLikeSessions(data) {
+    if (!data?.length) return data;
+
+    const excludedEntries = new Set();
+    for (const session of calculateListeningSessions(data)) {
+        if (session.durationMin < AFK_MIN_SESSION_MINUTES || session.trackCount < 2) continue;
+
+        const skipRate = session.tracks.filter(track => track.skipped).length / session.trackCount;
+        const artistCounts = new Map();
+        for (const track of session.tracks) {
+            if (track.artistName) artistCounts.set(track.artistName, (artistCounts.get(track.artistName) || 0) + 1);
+        }
+        let dominantArtistCount = 0;
+        for (const count of artistCounts.values()) dominantArtistCount = Math.max(dominantArtistCount, count);
+        const artistShare = dominantArtistCount / session.trackCount;
+
+        let continuousTransitions = 0;
+        for (let i = 1; i < session.tracks.length; i++) {
+            const previous = session.tracks[i - 1];
+            const gap = Math.max(0, session.tracks[i].ts - previous.ts - previous.msPlayed);
+            if (gap <= AFK_CONTINUOUS_GAP_MS) continuousTransitions++;
+        }
+        const continuity = continuousTransitions / (session.trackCount - 1);
+        const durationScore = Math.min(session.durationMin / 120, 1);
+        const listeningInertiaScore = 100 * (
+            0.30 * continuity +
+            0.30 * (1 - skipRate) +
+            0.25 * durationScore +
+            0.15 * artistShare
+        );
+
+        if (listeningInertiaScore >= AFK_SCORE_THRESHOLD) {
+            for (const track of session.tracks) excludedEntries.add(track);
+        }
+    }
+
+    return data.filter(entry => !excludedEntries.has(entry));
 }
 
 export function calculateListeningChains(data) {

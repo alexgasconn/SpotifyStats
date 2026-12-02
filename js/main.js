@@ -91,6 +91,7 @@ document.addEventListener('DOMContentLoaded', () => {
             includeOffline: document.getElementById('cfg-offline')?.checked ?? true,
             includeIncognito: document.getElementById('cfg-incognito')?.checked ?? false,
             mergeTrackVersions: document.getElementById('cfg-merge-track-versions')?.checked ?? false,
+            excludeAfkLikeSessions: document.getElementById('cfg-exclude-afk-sessions')?.checked ?? false,
             f1MinutesWeight: readNumericSetting('cfg-f1-weight', 50, 0, 100),
         };
     }

@@ -182,6 +182,7 @@ This project follows a clear in-browser ETL pattern.
 - scans entries for supported Spotify history filename patterns
 - parses and normalizes one history file at a time, avoiding a concatenated raw copy
 - retains valid short plays separately for forecasting
+- optionally filters AFK-like listening sessions from dashboard and forecast data
 
 ### 2. Cleaning
 
@@ -903,10 +904,13 @@ Upload-time settings control ingestion semantics:
 - `Top lists size`
 - `Listening streak gap` (days)
 - `F1 score weight` (plays vs minutes)
+- `Exclude AFK-like sessions from statistics` (off by default; excludes sessions of at least 45 minutes with a Listening Inertia Score of 75 or higher)
 - include toggles:
   - podcasts
   - offline plays
   - incognito plays
+
+The AFK-like detector scores playback continuity, skip rate, session duration, and dominant-artist share. It only infers background-like listening from the export; it cannot confirm whether the listener was away.
 
 These settings materially change downstream KPIs and should be considered part of experiment/config metadata when sharing results.
 

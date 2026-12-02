@@ -285,6 +285,11 @@ select:focus-visible {
     cursor: pointer;
 }
 
+.setting-check-wide {
+    align-items: flex-start;
+    max-width: 100%;
+}
+
 .setting-check input[type="checkbox"] {
     accent-color: var(--green);
     width: 15px;
@@ -294,6 +299,18 @@ select:focus-visible {
 
 .setting-check span {
     user-select: none;
+}
+
+.setting-check-wide span {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.setting-check-wide small {
+    color: #666;
+    font-size: 0.75rem;
+    line-height: 1.4;
 }
 
 #upload-button {
