@@ -5,8 +5,17 @@ Chart.register(ChartDataLabels);
 
 let instances = {};
 
+export function destroyCharts(ids) {
+    ids.forEach(id => {
+        if (instances[id]) {
+            instances[id].destroy();
+            delete instances[id];
+        }
+    });
+}
+
 function make(id, config) {
-    if (instances[id]) instances[id].destroy();
+    destroyCharts([id]);
     const ctx = document.getElementById(id);
     if (ctx) instances[id] = new Chart(ctx, config);
 }

@@ -6,30 +6,75 @@ import { openDetail } from '../detail.js';
 
 let explorerData = [];
 let currentPage = 0;
-const PAGE_SIZE = 200;
+let pageSize = 50;
 let currentQuery = '';
 let currentSort = 'date-desc';
 let currentTypeFilter = 'all';
-let currentFilters = { platform: '', dateFrom: '', dateTo: '', hourFrom: '', hourTo: '', artist: '', track: '', album: '' };
+let currentFilters = { platform: '', country: '', dateFrom: '', dateTo: '', hourFrom: '', hourTo: '', artist: '', track: '', album: '', minMinutes: '', maxMinutes: '' };
+let filteredCache = null;
+let filteredSummary = { minutes: 0, artists: 0 };
 
 export function renderExplorerTab(data) {
     explorerData = [...data].filter(d => !d.isPodcast && d.trackName);
+    filteredCache = null;
     const container = document.getElementById('explorer-tab');
     if (!container) return;
 
-    const sessions = store.calculateListeningSessions(data, 30);
+    const sessions = store.calculateListeningSessions(explorerData, 30);
     const stats = computeExplorerStats(explorerData, sessions);
 
     // Build new enhanced HTML for explorer container
     const explorerContent = container.querySelector('.charts-grid');
     if (!explorerContent) return;
     const platforms = [...new Set(explorerData.map(d => d.platform).filter(Boolean))].sort();
+    const countries = [...new Set(explorerData.map(d => d.country).filter(Boolean))].sort();
     const hourOptions = Array.from({ length: 24 }, (_, hour) => `<option value="${hour}">${String(hour).padStart(2, '0')}:00–${String(hour).padStart(2, '0')}:59</option>`).join('');
 
     explorerContent.innerHTML = `
-        <!-- Stats Summary -->
-        <div class="chart-container full-width">
-            <h3>📊 Explorer Summary</h3>
+        <div class="chart-container full-width explorer-database">
+            <div class="explorer-heading"><div><span class="explorer-eyebrow">YOUR LISTENING DATABASE</span><h2>Explore your history</h2><p>Search and combine filters within your dashboard selection. Sort by clicking a column heading.</p></div><button id="table-export-btn" class="secondary-btn">Export matching CSV</button></div>
+            <div class="explorer-controls">
+                <input type="search" id="table-search" aria-label="Search streaming history" placeholder="Search tracks, artists, albums..." class="search-input">
+                <select id="table-sort" aria-label="Sort streaming history">
+                    <option value="date-desc">Newest first</option>
+                    <option value="date-asc">Oldest first</option>
+                    <option value="minutes-desc">Longest plays</option>
+                    <option value="minutes-asc">Shortest plays</option>
+                    <option value="artist-asc">Artist A-Z</option>
+                    <option value="artist-desc">Artist Z-A</option>
+                    <option value="track-asc">Track A-Z</option>
+                    <option value="track-desc">Track Z-A</option>
+                    <option value="album-asc">Album A-Z</option>
+                    <option value="album-desc">Album Z-A</option>
+                    <option value="platform-asc">Platform A-Z</option>
+                    <option value="platform-desc">Platform Z-A</option>
+                    <option value="country-asc">Country A-Z</option>
+                    <option value="country-desc">Country Z-A</option>
+                    <option value="status-asc">Completed first</option>
+                    <option value="status-desc">Skipped first</option>
+                </select>
+            </div>
+            <details class="explorer-filter-panel" open><summary>Filters <span id="table-filter-count"></span></summary><div class="history-filters">
+                <label for="table-platform-filter">Platform<select id="table-platform-filter" data-history-filter="platform"><option value="">All platforms</option>${platforms.map(platform => `<option value="${esc(platform)}">${esc(platform)}</option>`).join('')}</select></label>
+                <label for="table-country-filter">Country<select id="table-country-filter" data-history-filter="country"><option value="">All countries</option>${countries.map(country => `<option value="${esc(country)}">${esc(country)}</option>`).join('')}</select></label>
+                <label for="table-date-from">From date<input type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" id="table-date-from" data-history-filter="dateFrom"></label>
+                <label for="table-date-to">To date<input type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" id="table-date-to" data-history-filter="dateTo"></label>
+                <label for="table-hour-from">From hour<select id="table-hour-from" data-history-filter="hourFrom"><option value="">Any hour</option>${hourOptions}</select></label>
+                <label for="table-hour-to">To hour<select id="table-hour-to" data-history-filter="hourTo"><option value="">Any hour</option>${hourOptions}</select></label>
+                <label for="table-artist-filter">Artist<input type="search" id="table-artist-filter" data-history-filter="artist" placeholder="All artists"></label>
+                <label for="table-track-filter">Song<input type="search" id="table-track-filter" data-history-filter="track" placeholder="All songs"></label>
+                <label for="table-album-filter">Album<input type="search" id="table-album-filter" data-history-filter="album" placeholder="All albums"></label>
+                <label for="table-min-minutes">Min duration (minutes)<input type="number" min="0" step="any" id="table-min-minutes" data-history-filter="minMinutes" placeholder="No minimum"></label>
+                <label for="table-max-minutes">Max duration (minutes)<input type="number" min="0" step="any" id="table-max-minutes" data-history-filter="maxMinutes" placeholder="No maximum"></label>
+                <label for="table-type-filter">Status<select id="table-type-filter"><option value="all">All statuses</option><option value="completed">Completed only</option><option value="skipped">Skipped only</option></select></label>
+                <button type="button" id="table-reset-filters" class="secondary-btn">&#8634; Reset filters</button>
+            </div></details>
+            <div class="explorer-results"><span id="table-row-count" class="row-count" aria-live="polite"></span><span id="table-result-summary"></span><label for="table-page-size">Rows per page <select id="table-page-size"><option>25</option><option>50</option><option>100</option><option>200</option></select></label></div>
+            <div class="table-container explorer-table-container"><table id="data-table" class="df-table"></table></div>
+            <div class="explorer-pagination" id="table-pagination"></div>
+        </div>
+        <details class="chart-container full-width explorer-insights"><summary>Listening insights <span>Summary, discoveries &amp; sessions</span></summary>
+            <p class="explorer-note">Based on the dashboard filters, not the table filters above.</p>
             <div class="explorer-summary-grid">
                 <div class="explorer-stat"><div class="es-val">${stats.totalPlays.toLocaleString()}</div><div class="es-label">Total Plays</div></div>
                 <div class="explorer-stat"><div class="es-val">${stats.totalHours.toLocaleString()}</div><div class="es-label">Total Hours</div></div>
@@ -40,63 +85,26 @@ export function renderExplorerTab(data) {
                 <div class="explorer-stat"><div class="es-val">${stats.totalSessions.toLocaleString()}</div><div class="es-label">Sessions</div></div>
                 <div class="explorer-stat"><div class="es-val">${stats.avgTracksPerSession}</div><div class="es-label">Avg Tracks/Session</div></div>
             </div>
-        </div>
-
-        <!-- Top First Plays by Year -->
-        <div class="chart-container">
-            <h3>🆕 Discovery Timeline</h3>
-            <p style="color:var(--text-muted);font-size:0.82rem;margin-bottom:0.75rem">First time you listened to new tracks, by year.</p>
-            <div id="explorer-discovery-list" class="explorer-discovery-list">
-                ${buildDiscoveryList(explorerData)}
-            </div>
-        </div>
-
-        <!-- Listening Sessions -->
-        <div class="chart-container full-width">
-            <h3>📱 Recent Listening Sessions</h3>
-            <p style="color:var(--text-muted);font-size:0.82rem;margin-bottom:0.75rem">Your listening grouped into sessions (gap &lt; 30 min between plays).</p>
-            <div id="explorer-sessions" class="explorer-sessions">
-                ${buildSessionList(sessions.slice(-20).reverse())}
-            </div>
-        </div>
-
-        <!-- Full Streaming History -->
-        <div class="chart-container full-width">
-            <h3>📜 Full Streaming History</h3>
-            <div class="explorer-controls">
-                <input type="search" id="table-search" aria-label="Search streaming history" placeholder="Search tracks, artists, albums..." class="search-input">
-                <select id="table-sort" aria-label="Sort streaming history">
-                    <option value="date-desc">Newest first</option>
-                    <option value="date-asc">Oldest first</option>
-                    <option value="minutes-desc">Longest plays</option>
-                    <option value="artist-asc">Artist A-Z</option>
-                    <option value="track-asc">Track A-Z</option>
-                </select>
-                <span id="table-row-count" class="row-count"></span>
-                <button id="table-export-btn" class="secondary-btn" style="margin-left:auto;font-size:0.8rem">Export CSV</button>
-            </div>
-            <div class="history-filters">
-                <label for="table-platform-filter">Platform<select id="table-platform-filter" data-history-filter="platform"><option value="">All platforms</option>${platforms.map(platform => `<option value="${esc(platform)}">${esc(platform)}</option>`).join('')}</select></label>
-                <label for="table-date-from">From date<input type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" id="table-date-from" data-history-filter="dateFrom"></label>
-                <label for="table-date-to">To date<input type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" id="table-date-to" data-history-filter="dateTo"></label>
-                <label for="table-hour-from">From hour<select id="table-hour-from" data-history-filter="hourFrom"><option value="">Any hour</option>${hourOptions}</select></label>
-                <label for="table-hour-to">To hour<select id="table-hour-to" data-history-filter="hourTo"><option value="">Any hour</option>${hourOptions}</select></label>
-                <label for="table-artist-filter">Artist<input type="search" id="table-artist-filter" data-history-filter="artist" placeholder="All artists"></label>
-                <label for="table-track-filter">Song<input type="search" id="table-track-filter" data-history-filter="track" placeholder="All songs"></label>
-                <label for="table-album-filter">Album<input type="search" id="table-album-filter" data-history-filter="album" placeholder="All albums"></label>
-                <label for="table-type-filter">Status<select id="table-type-filter"><option value="all">All statuses</option><option value="completed">Completed only</option><option value="skipped">Skipped only</option></select></label>
-                <button type="button" id="table-reset-filters" class="secondary-btn">&#8634; Reset filters</button>
-            </div>
-            <div class="table-container"><table id="data-table" class="df-table"></table></div>
-            <div class="explorer-pagination" id="table-pagination"></div>
-        </div>
+            <div class="explorer-insights-grid"><div><h3>Discovery timeline</h3><p class="explorer-note">First listens to tracks within the dashboard selection, by year.</p><div class="explorer-discovery-list">${buildDiscoveryList(explorerData)}</div></div>
+            <div><h3>Recent listening sessions</h3><p class="explorer-note">Music plays grouped by gaps of up to 30 minutes.</p><div class="explorer-sessions">${buildSessionList(sessions.slice(-20).reverse())}</div></div></div>
+        </details>
     `;
 
     currentPage = 0;
-    currentQuery = '';
-    currentSort = 'date-desc';
-    currentTypeFilter = 'all';
-    currentFilters = Object.fromEntries(Object.keys(currentFilters).map(key => [key, '']));
+    document.getElementById('table-search').value = currentQuery;
+    document.getElementById('table-sort').value = currentSort;
+    document.getElementById('table-type-filter').value = currentTypeFilter;
+    document.getElementById('table-page-size').value = String(pageSize);
+    container.querySelectorAll('[data-history-filter]').forEach(field => {
+        const key = field.dataset.historyFilter;
+        if (field.tagName === 'SELECT' && currentFilters[key] && ![...field.options].some(option => option.value === currentFilters[key])) {
+            const option = document.createElement('option');
+            option.value = currentFilters[key];
+            option.textContent = `${currentFilters[key]} (not in selection)`;
+            field.appendChild(option);
+        }
+        field.value = key === 'dateFrom' || key === 'dateTo' ? formatDate(currentFilters[key]) : currentFilters[key];
+    });
     renderDataTable();
 
     // Wire up controls
@@ -105,6 +113,7 @@ export function renderExplorerTab(data) {
         searchInput.addEventListener('input', e => {
             currentQuery = e.target.value;
             currentPage = 0;
+            filteredCache = null;
             renderDataTable();
         });
     }
@@ -114,6 +123,7 @@ export function renderExplorerTab(data) {
         sortSel.addEventListener('change', e => {
             currentSort = e.target.value;
             currentPage = 0;
+            filteredCache = null;
             renderDataTable();
         });
     }
@@ -123,22 +133,32 @@ export function renderExplorerTab(data) {
         typeSel.addEventListener('change', e => {
             currentTypeFilter = e.target.value;
             currentPage = 0;
+            filteredCache = null;
             renderDataTable();
         });
     }
 
     container.querySelectorAll('[data-history-filter]').forEach(field => {
         const isDate = field.dataset.historyFilter === 'dateFrom' || field.dataset.historyFilter === 'dateTo';
-        field.addEventListener(field.tagName === 'SELECT' || isDate ? 'change' : 'input', () => {
+        const isDuration = field.dataset.historyFilter === 'minMinutes' || field.dataset.historyFilter === 'maxMinutes';
+        const updateFilter = () => {
             const date = isDate ? parseDateInput(field.value) : field.value;
             if (isDate) {
                 field.setCustomValidity(date === null ? 'Enter a valid date as dd/mm/yyyy.' : '');
-                if (date === null) { field.reportValidity(); return; }
+                if (date === null) return;
             }
+            if (isDuration) {
+                field.setCustomValidity(field.value !== '' && (!Number.isFinite(Number(field.value)) || Number(field.value) < 0) ? 'Enter a non-negative number of minutes.' : '');
+                if (!field.checkValidity()) return;
+            }
+            if (currentFilters[field.dataset.historyFilter] === date) return;
             currentFilters[field.dataset.historyFilter] = date;
             currentPage = 0;
+            filteredCache = null;
             renderDataTable();
-        });
+        };
+        field.addEventListener(field.tagName === 'SELECT' ? 'change' : 'input', updateFilter);
+        if (isDate || isDuration) field.addEventListener('change', () => { if (!field.checkValidity()) field.reportValidity(); });
     });
 
     document.getElementById('table-reset-filters')?.addEventListener('click', () => {
@@ -147,7 +167,14 @@ export function renderExplorerTab(data) {
         currentFilters = Object.fromEntries(Object.keys(currentFilters).map(key => [key, '']));
         document.getElementById('table-search').value = '';
         document.getElementById('table-type-filter').value = 'all';
-        container.querySelectorAll('[data-history-filter]').forEach(field => { field.value = ''; });
+        container.querySelectorAll('[data-history-filter]').forEach(field => { field.value = ''; field.setCustomValidity(''); });
+        currentPage = 0;
+        filteredCache = null;
+        renderDataTable();
+    });
+
+    document.getElementById('table-page-size')?.addEventListener('change', e => {
+        pageSize = Number(e.target.value);
         currentPage = 0;
         renderDataTable();
     });
@@ -158,7 +185,7 @@ export function renderExplorerTab(data) {
     }
 
     // Wire session track clicks
-    container.querySelectorAll('[data-detail-type]').forEach(el => {
+    container.querySelectorAll('.session-track').forEach(el => {
         el.style.cursor = 'pointer';
         el.addEventListener('click', () => {
             openDetail(el.dataset.detailName, el.dataset.detailType, el.dataset.detailExtra || '', window.spotifyData.full);
@@ -210,7 +237,7 @@ function buildSessionList(sessions) {
 
     return sessions.map(se => {
         const trackList = se.tracks.slice(0, 8).map(t =>
-            `<span class="session-track" data-detail-type="track" data-detail-name="${escAttr(t.trackName)}" data-detail-extra="${escAttr(t.artistName)}">${esc(t.trackName)}</span>`
+            `<button type="button" class="session-track" data-detail-type="track" data-detail-name="${escAttr(t.trackName)}" data-detail-extra="${escAttr(t.artistName)}">${esc(t.trackName)}</button>`
         ).join('<span class="session-arrow">→</span>');
         const more = se.tracks.length > 8 ? `<span class="session-more">+${se.tracks.length - 8} more</span>` : '';
 
@@ -225,6 +252,7 @@ function buildSessionList(sessions) {
 }
 
 function getFilteredSorted() {
+    if (filteredCache) return filteredCache;
     const query = currentQuery.trim().toLowerCase();
     const artist = currentFilters.artist.trim().toLowerCase();
     const track = currentFilters.track.trim().toLowerCase();
@@ -235,6 +263,7 @@ function getFilteredSorted() {
         if (currentTypeFilter === 'completed' && d.skipped) return false;
         if (currentTypeFilter === 'skipped' && !d.skipped) return false;
         if (currentFilters.platform && d.platform !== currentFilters.platform) return false;
+        if (currentFilters.country && d.country !== currentFilters.country) return false;
         if (currentFilters.dateFrom && d.date < currentFilters.dateFrom) return false;
         if (currentFilters.dateTo && d.date > currentFilters.dateTo) return false;
         if (hourFrom !== null && hourTo !== null && hourFrom > hourTo) {
@@ -246,18 +275,28 @@ function getFilteredSorted() {
         if (artist && !(d.artistName || '').toLowerCase().includes(artist)) return false;
         if (track && !(d.trackName || '').toLowerCase().includes(track)) return false;
         if (album && !(d.albumName || '').toLowerCase().includes(album)) return false;
+        if (currentFilters.minMinutes !== '' && d.durationMin < Number(currentFilters.minMinutes)) return false;
+        if (currentFilters.maxMinutes !== '' && d.durationMin > Number(currentFilters.maxMinutes)) return false;
         return !query || [d.trackName, d.artistName, d.albumName].some(value => (value || '').toLowerCase().includes(query));
     });
 
-    switch (currentSort) {
-        case 'date-asc': filtered = [...filtered].sort((a, b) => a.ts - b.ts); break;
-        case 'minutes-desc': filtered = [...filtered].sort((a, b) => b.durationMin - a.durationMin); break;
-        case 'artist-asc': filtered = [...filtered].sort((a, b) => (a.artistName || '').localeCompare(b.artistName || '')); break;
-        case 'track-asc': filtered = [...filtered].sort((a, b) => (a.trackName || '').localeCompare(b.trackName || '')); break;
-        default: filtered = [...filtered].sort((a, b) => b.ts - a.ts);
-    }
-
-    return filtered;
+    const [key, direction] = currentSort.split('-');
+    const fields = { artist: 'artistName', track: 'trackName', album: 'albumName', platform: 'platform', country: 'country' };
+    const multiplier = direction === 'asc' ? 1 : -1;
+    filtered.sort((a, b) => {
+        let result;
+        if (key === 'date') result = a.ts - b.ts;
+        else if (key === 'minutes') result = a.durationMin - b.durationMin;
+        else if (key === 'status') result = Number(a.skipped) - Number(b.skipped);
+        else result = (a[fields[key]] || '').localeCompare(b[fields[key]] || '', undefined, { sensitivity: 'base' });
+        return result * multiplier || b.ts - a.ts;
+    });
+    filteredCache = filtered;
+    filteredSummary = {
+        minutes: filtered.reduce((sum, d) => sum + d.durationMin, 0),
+        artists: new Set(filtered.map(d => d.artistName).filter(Boolean)).size
+    };
+    return filteredCache;
 }
 
 function renderDataTable() {
@@ -267,26 +306,47 @@ function renderDataTable() {
     if (!tableEl) return;
 
     const filtered = getFilteredSorted();
-    const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+    const totalPages = Math.ceil(filtered.length / pageSize);
     currentPage = Math.min(currentPage, Math.max(0, totalPages - 1));
 
-    if (countEl) countEl.textContent = `${filtered.length.toLocaleString()} / ${explorerData.length.toLocaleString()} rows`;
+    if (countEl) countEl.textContent = `${filtered.length.toLocaleString()} matching plays / ${explorerData.length.toLocaleString()} in dashboard selection`;
+    const summaryEl = document.getElementById('table-result-summary');
+    if (summaryEl) summaryEl.textContent = `${Math.round(filteredSummary.minutes).toLocaleString()} min · ${filteredSummary.artists.toLocaleString()} artists`;
+    const filterCount = Object.values(currentFilters).filter(value => value !== '').length + (currentTypeFilter !== 'all' ? 1 : 0) + (currentQuery.trim() ? 1 : 0);
+    const filterCountEl = document.getElementById('table-filter-count');
+    if (filterCountEl) filterCountEl.textContent = filterCount ? `${filterCount} active` : '';
 
-    const start = currentPage * PAGE_SIZE;
-    const slice = filtered.slice(start, start + PAGE_SIZE);
+    const start = currentPage * pageSize;
+    const slice = filtered.slice(start, start + pageSize);
 
-    const headers = `<thead><tr><th>Date & Time</th><th>Track</th><th>Artist</th><th>Album</th><th>Min</th><th>Platform</th><th>Status</th></tr></thead>`;
+    const columns = [['date', 'Date & Time'], ['track', 'Track'], ['artist', 'Artist'], ['album', 'Album'], ['minutes', 'Min'], ['platform', 'Platform'], ['country', 'Country'], ['status', 'Status']];
+    const [sortKey, sortDirection] = currentSort.split('-');
+    const headers = `<thead><tr>${columns.map(([key, label]) => `<th scope="col" ${sortKey === key ? `aria-sort="${sortDirection === 'asc' ? 'ascending' : 'descending'}"` : ''}><button type="button" class="explorer-sort-btn" data-sort-key="${key}" aria-label="Sort by ${label}">${label} <span aria-hidden="true">${sortKey === key ? (sortDirection === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>`).join('')}</tr></thead>`;
     const rows = slice.map(d => `<tr class="${d.skipped ? 'row-skipped' : ''}">
         <td>${formatDateTime(d.ts)}</td>
-        <td class="td-track explorer-clickable" data-detail-type="track" data-detail-name="${escAttr(d.trackName)}" data-detail-extra="${escAttr(d.artistName)}">${esc(d.trackName || '')}</td>
-        <td class="explorer-clickable" data-detail-type="artist" data-detail-name="${escAttr(d.artistName)}">${esc(d.artistName || '')}</td>
+        <td class="td-track"><button type="button" class="explorer-clickable" data-detail-type="track" data-detail-name="${escAttr(d.trackName)}" data-detail-extra="${escAttr(d.artistName)}">${esc(d.trackName || '')}</button></td>
+        <td>${d.artistName ? `<button type="button" class="explorer-clickable" data-detail-type="artist" data-detail-name="${escAttr(d.artistName)}">${esc(d.artistName)}</button>` : ''}</td>
         <td>${esc(d.albumName || '')}</td>
         <td class="td-mins">${Math.round(d.durationMin * 10) / 10}</td>
         <td>${esc(d.platform || '')}</td>
-        <td>${d.skipped ? '<span class="skip-badge">skipped</span>' : '<span class="ok-badge">✓</span>'}</td>
+        <td>${esc(d.country || '')}</td>
+        <td>${d.skipped ? '<span class="skip-badge">Skipped</span>' : '<span class="ok-badge">Completed</span>'}</td>
     </tr>`).join('');
 
-    tableEl.innerHTML = `${headers}<tbody>${rows || '<tr><td colspan="7">No matching plays.</td></tr>'}</tbody>`;
+    tableEl.innerHTML = `${headers}<tbody>${rows || '<tr><td colspan="8">No matching plays. Try changing or resetting your filters.</td></tr>'}</tbody>`;
+
+    tableEl.querySelectorAll('[data-sort-key]').forEach(button => {
+        button.addEventListener('click', () => {
+            const key = button.dataset.sortKey;
+            const direction = key === sortKey && sortDirection === 'asc' ? 'desc' : 'asc';
+            currentSort = `${key}-${direction}`;
+            filteredCache = null;
+            document.getElementById('table-sort').value = currentSort;
+            currentPage = 0;
+            renderDataTable();
+            tableEl.querySelector(`[data-sort-key="${key}"]`)?.focus();
+        });
+    });
 
     // Click handlers for track/artist names
     tableEl.querySelectorAll('.explorer-clickable').forEach(el => {
@@ -303,9 +363,12 @@ function renderDataTable() {
             paginationEl.innerHTML = '';
         } else {
             paginationEl.innerHTML = `
+                <span class="page-info">${(start + 1).toLocaleString()}–${(start + slice.length).toLocaleString()} of ${filtered.length.toLocaleString()}</span>
+                <button class="page-btn" ${currentPage <= 0 ? 'disabled' : ''} data-page="0">First</button>
                 <button class="page-btn" ${currentPage <= 0 ? 'disabled' : ''} data-page="${currentPage - 1}">◀ Prev</button>
-                <span class="page-info">Page ${currentPage + 1} of ${totalPages}</span>
+                <label class="page-info" for="table-page-number">Page <input id="table-page-number" type="number" min="1" max="${totalPages}" value="${currentPage + 1}"> of ${totalPages}</label>
                 <button class="page-btn" ${currentPage >= totalPages - 1 ? 'disabled' : ''} data-page="${currentPage + 1}">Next ▶</button>
+                <button class="page-btn" ${currentPage >= totalPages - 1 ? 'disabled' : ''} data-page="${totalPages - 1}">Last</button>
             `;
             paginationEl.querySelectorAll('.page-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
@@ -316,6 +379,17 @@ function renderDataTable() {
                         document.getElementById('data-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }
                 });
+                paginationEl.querySelector('#table-page-number')?.addEventListener('change', e => {
+                    const page = Number(e.target.value);
+                    if (!Number.isInteger(page) || page < 1 || page > totalPages) {
+                        e.target.setCustomValidity(`Enter a page from 1 to ${totalPages}.`);
+                        e.target.reportValidity();
+                        return;
+                    }
+                    e.target.setCustomValidity('');
+                    currentPage = page - 1;
+                    renderDataTable();
+                });
             });
         }
     }
@@ -323,7 +397,7 @@ function renderDataTable() {
 
 function exportCSV() {
     const filtered = getFilteredSorted();
-    const header = 'Date,Track,Artist,Album,Minutes,Platform,Skipped\n';
+    const header = 'Date,Track,Artist,Album,Minutes,Platform,Skipped,Country\n';
     const rows = filtered.map(d => {
         const csvEsc = (s) => `"${String(s || '').replace(/"/g, '""')}"`;
         return [
@@ -333,7 +407,8 @@ function exportCSV() {
             csvEsc(d.albumName),
             (d.durationMin).toFixed(2),
             csvEsc(d.platform),
-            d.skipped ? 'yes' : 'no'
+            d.skipped ? 'yes' : 'no',
+            csvEsc(d.country)
         ].join(',');
     }).join('\n');
 

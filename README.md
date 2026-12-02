@@ -165,7 +165,7 @@ flowchart LR
   - browser app: no persistent cache, in-memory only
   - Streamlit prototype: uses `@st.cache_data` for weekly ranking computation
 - Pagination:
-  - Explorer table paginates client-side (`PAGE_SIZE = 200`)
+  - Explorer table paginates client-side (25–200 rows per page)
 
 ---
 
@@ -514,11 +514,10 @@ Four quiz modes:
 
 ### What user sees
 
-- explorer summary stats
-- discovery timeline bars
-- recent listening sessions
-- full streaming history table with search/sort/filter/pagination
-- CSV export
+- searchable streaming history table with sortable column headers
+- matching-play counts, listening minutes and artist counts
+- expandable summary, discovery timeline and recent listening sessions
+- CSV export of all matching rows in the selected order
 
 ### Data used
 
@@ -537,10 +536,10 @@ Filtered music dataset.
 
 ### Interactivity
 
-- search input and sort selectors
-- completed/skipped filter
-- page controls
-- CSV export action
+- combined text, artist, song, album, platform, country, date, hour, duration and status filters
+- sortable columns, configurable page size and direct page navigation
+- filters and sort remain selected when returning to Explorer; Reset filters clears table filters
+- CSV includes country; summary/discovery/sessions use dashboard filters, not table filters
 
 ## Viewer
 
@@ -616,11 +615,9 @@ Podcast entries (`isPodcast` or episode/show fields).
 ### What user sees
 
 - artist A vs artist B selector
-- head-to-head and weighted winner hero cards
-- metric-by-metric verdict table with weights
-- cumulative race chart and comparative profile charts
-- recent weekly duel table
-- overlap/platform/timeline extras
+- side-by-side overview of key metrics and cumulative listening chart
+- expandable scorecard, weighted verdict and scoring settings
+- expandable listening profiles, recent weekly duel and timeline/platform details
 
 ### Data used
 
@@ -637,8 +634,8 @@ Filtered music entries for selected artists.
 
 ### Insights delivered
 
-- objective side-by-side profile and winner framing
-- ability to tune verdict via metric weighting
+- side-by-side listening profiles, with configurable rule-based verdicts
+- album-title matches are not necessarily shared releases
 
 ### Interactivity
 

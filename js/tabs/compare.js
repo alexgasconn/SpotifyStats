@@ -9,10 +9,13 @@ let compareArtistB = '';
 let compareRaceMetric = 'minutes';
 let compareStrictMode = false;
 let compareWeights = {};
+const compareOpenSections = new Set();
+const compareChartIds = ['compare-race-chart', 'compare-monthly-chart', 'compare-hour-chart', 'compare-weekday-chart', 'compare-daypart-chart'];
 
 export function renderCompareTab() {
     const container = document.getElementById('compare-content');
     if (!container) return;
+    charts.destroyCharts(compareChartIds);
     const data = (window.spotifyData?.filtered || []).filter(d => !d.isPodcast && d.trackName);
     if (!data.length) { container.innerHTML = '<p style="color:var(--text-muted);padding:1rem">No music data available.</p>'; return; }
 
@@ -32,7 +35,7 @@ export function renderCompareTab() {
     const winnerClass = cmp.winner === 'A' ? 'compare-winner-a' : cmp.winner === 'B' ? 'compare-winner-b' : 'compare-winner-tie';
     const weightedWinnerLabel = cmp.weightedWinner === 'A' ? cmp.artistA : cmp.weightedWinner === 'B' ? cmp.artistB : 'Tie';
     const weightedWinnerClass = cmp.weightedWinner === 'A' ? 'compare-winner-a' : cmp.weightedWinner === 'B' ? 'compare-winner-b' : 'compare-winner-tie';
-    const optionHtml = artists.slice(0, 300).map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+    const optionHtml = artists.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
 
     const scoreRows = cmp.scorecard.map(row => {
         const aVal = typeof row.a === 'number' ? row.a.toLocaleString() : row.a;
@@ -46,21 +49,18 @@ export function renderCompareTab() {
 
     const weeklyRows = cmp.duel.weekly.slice().reverse().slice(0, 24).map(w => `<tr><td>${formatDate(w.week)}</td><td>${w.aMinutes}</td><td>${w.bMinutes}</td><td>${w.winner === 'A' ? esc(cmp.artistA) : w.winner === 'B' ? esc(cmp.artistB) : 'Tie'}</td></tr>`).join('');
 
-    // Compute shared tracks/albums overlap
     const aData = data.filter(d => d.artistName === compareArtistA);
     const bData = data.filter(d => d.artistName === compareArtistB);
     const aAlbums = new Set(aData.map(d => d.albumName).filter(Boolean));
     const bAlbums = new Set(bData.map(d => d.albumName).filter(Boolean));
     const sharedAlbums = [...aAlbums].filter(a => bAlbums.has(a));
 
-    // Platform breakdown for each artist
     const aPlatMap = {}, bPlatMap = {};
     aData.forEach(d => { if (d.platform) aPlatMap[d.platform] = (aPlatMap[d.platform] || 0) + 1; });
     bData.forEach(d => { if (d.platform) bPlatMap[d.platform] = (bPlatMap[d.platform] || 0) + 1; });
     const allPlats = [...new Set([...Object.keys(aPlatMap), ...Object.keys(bPlatMap)])].sort((a, b) => ((bPlatMap[b] || 0) + (aPlatMap[b] || 0)) - ((bPlatMap[a] || 0) + (aPlatMap[a] || 0))).slice(0, 6);
     const platformRows = allPlats.map(p => `<tr><td>${esc(p)}</td><td>${aPlatMap[p] || 0}</td><td>${bPlatMap[p] || 0}</td></tr>`).join('');
 
-    // First & last listen dates
     const aFirst = aData.length ? formatDate(aData[0].date) : '—';
     const aLast = aData.length ? formatDate(aData[aData.length - 1].date) : '—';
     const bFirst = bData.length ? formatDate(bData[0].date) : '—';
@@ -76,7 +76,8 @@ export function renderCompareTab() {
                     <div class="ce-row"><span>${esc(cmp.artistB)}</span><strong>${bFirst} → ${bLast}</strong></div>
                 </div>
                 <div class="compare-extra-card">
-                    <h4>💿 Shared Albums (${sharedAlbums.length})</h4>
+                    <h4>💿 Matching Album Names (${sharedAlbums.length})</h4>
+                    <p class="compare-note">Based on matching titles, not necessarily shared releases.</p>
                     ${sharedAlbums.length ? `<div class="ce-list">${sharedAlbums.slice(0, 10).map(a => `<span class="ce-tag">${esc(a)}</span>`).join('')}${sharedAlbums.length > 10 ? `<span class="ce-more">+${sharedAlbums.length - 10} more</span>` : ''}</div>` : '<p style="color:var(--text-muted);font-size:0.82rem">No shared albums</p>'}
                 </div>
                 <div class="compare-extra-card">
@@ -86,32 +87,61 @@ export function renderCompareTab() {
             </div>
         </div>`;
 
-    const buildKpi = (name, s, pts, wins) => `<div class="compare-kpi-card"><h4>${esc(name)}</h4><div class="compare-kpi-list"><div><span>Minutes</span><strong>${s.totalMinutes.toLocaleString()}</strong></div><div><span>Plays</span><strong>${s.plays.toLocaleString()}</strong></div><div><span>Duel Pts</span><strong>${pts}</strong></div><div><span>Weekly Wins</span><strong>${wins}</strong></div><div><span>Streak</span><strong>${s.longestStreak}d</strong></div><div><span>Unique Tracks</span><strong>${s.uniqueTracks}</strong></div><div><span>Skip Rate</span><strong>${s.skipRate}%</strong></div><div><span>Avg min/play</span><strong>${s.avgMinutesPerPlay}</strong></div></div></div>`;
+    const keyMetrics = [
+        { label: 'Listening time', a: cmp.summaryA.totalMinutes, b: cmp.summaryB.totalMinutes, unit: ' min' },
+        { label: 'Plays', a: cmp.summaryA.plays, b: cmp.summaryB.plays, unit: '' },
+        { label: 'Active days', a: cmp.summaryA.activeDays, b: cmp.summaryB.activeDays, unit: ' days' },
+        { label: 'Skip rate', a: cmp.summaryA.skipRate, b: cmp.summaryB.skipRate, unit: '%', note: 'Lower is better' },
+        { label: 'Unique tracks', a: cmp.summaryA.uniqueTracks, b: cmp.summaryB.uniqueTracks, unit: '' },
+        { label: 'Weekly wins', a: cmp.duel.winsA, b: cmp.duel.winsB, unit: '', note: 'By listening minutes' }
+    ];
+    const metricRows = keyMetrics.map(({ label, a, b, unit, note }) => {
+        const total = a + b;
+        const shareA = total ? (a / total) * 100 : 0;
+        const shareB = total ? 100 - shareA : 0;
+        return `<div class="compare-metric-row">
+            <div class="compare-metric-heading"><span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ''}</div>
+            <div class="compare-metric-values"><strong>${a.toLocaleString()}${unit}</strong><strong>${b.toLocaleString()}${unit}</strong></div>
+            <div class="compare-metric-bar" aria-hidden="true"><span class="compare-metric-a" style="width:${shareA}%"></span><span class="compare-metric-b" style="width:${shareB}%"></span></div>
+        </div>`;
+    }).join('');
+    const section = (id, title, description, body) => `<details class="compare-details" id="${id}" ${compareOpenSections.has(id) ? 'open' : ''}>
+        <summary><span><strong>${title}</strong><small>${description}</small></span></summary><div class="compare-details-body">${body}</div></details>`;
 
     container.innerHTML = `
         <div class="compare-header">
             <div class="compare-selectors">
                 <div class="compare-control"><label for="compare-artist-a">Artist A</label><select id="compare-artist-a">${optionHtml}</select></div>
                 <div class="compare-control"><label for="compare-artist-b">Artist B</label><select id="compare-artist-b">${optionHtml}</select></div>
-                <div class="compare-control"><label for="compare-race-metric">Race metric</label><select id="compare-race-metric"><option value="minutes" ${compareRaceMetric === 'minutes' ? 'selected' : ''}>Minutes</option><option value="plays" ${compareRaceMetric === 'plays' ? 'selected' : ''}>Plays</option><option value="points" ${compareRaceMetric === 'points' ? 'selected' : ''}>Points</option></select></div>
-                <label class="compare-toggle-check"><input id="compare-strict-mode" type="checkbox" ${compareStrictMode ? 'checked' : ''}> Strict winner mode</label>
                 <button id="compare-random-btn" class="secondary-btn">Random Similar</button>
                 <button id="compare-swap-btn" class="secondary-btn">Swap</button>
             </div>
-            <div class="compare-hero ${winnerClass}"><div class="compare-hero-title">Head-to-Head Winner</div><div class="compare-hero-value">${esc(winnerLabel)}</div><div class="compare-hero-sub">${cmp.winsByMetrics.A} won by ${esc(cmp.artistA)} · ${cmp.winsByMetrics.B} by ${esc(cmp.artistB)} · ${cmp.winsByMetrics.draws} draws</div></div>
-            <div class="compare-hero ${weightedWinnerClass}"><div class="compare-hero-title">Weighted Winner</div><div class="compare-hero-value">${esc(weightedWinnerLabel)}</div><div class="compare-hero-sub">Weighted: ${cmp.artistA} ${cmp.winsByMetrics.weightedA} · ${cmp.artistB} ${cmp.winsByMetrics.weightedB}</div></div>
         </div>
-        <div class="compare-kpi-grid">${buildKpi(cmp.artistA, cmp.summaryA, cmp.duel.pointsA, cmp.duel.winsA)}${buildKpi(cmp.artistB, cmp.summaryB, cmp.duel.pointsB, cmp.duel.winsB)}</div>
-        <div class="chart-container full-width compare-verdict-priority"><h3>Metric-by-Metric Verdict</h3><div style="overflow:auto"><table class="compare-table"><thead><tr><th>Metric</th><th>${esc(cmp.artistA)}</th><th>${esc(cmp.artistB)}</th><th>Weight</th><th>Winner</th></tr></thead><tbody>${scoreRows}</tbody></table></div></div>
-        <div class="charts-grid">
-            <div class="chart-container full-width"><h3>Cumulative Race</h3><div class="chart-wrapper"><canvas id="compare-race-chart"></canvas></div></div>
-            <div class="chart-container full-width"><h3>Metric Weights</h3><div class="compare-weight-grid">${weightRows}</div><div class="compare-weight-actions"><button id="compare-reset-weights" class="secondary-btn">Reset to defaults</button></div></div>
+        <section class="compare-overview">
+            <div class="compare-section-heading"><div><span class="compare-eyebrow">HEAD TO HEAD</span><h2>At a glance</h2><p>Side-by-side within your current filters. Bar widths show each artist's share of the two values.</p></div></div>
+            <div class="compare-artist-key"><strong class="compare-key-a">${esc(cmp.artistA)}</strong><span>VS</span><strong class="compare-key-b">${esc(cmp.artistB)}</strong></div>
+            <div class="compare-metrics">${metricRows}</div>
+        </section>
+        <section class="chart-container compare-race">
+            <div class="compare-chart-heading"><div><h3>How your listening evolved</h3><p class="compare-note">Cumulative totals over time. Duel points: 3 for a weekly win, 1 for a tie.</p></div>
+            <div class="compare-control"><label for="compare-race-metric">Show</label><select id="compare-race-metric"><option value="minutes" ${compareRaceMetric === 'minutes' ? 'selected' : ''}>Minutes</option><option value="plays" ${compareRaceMetric === 'plays' ? 'selected' : ''}>Plays</option><option value="points" ${compareRaceMetric === 'points' ? 'selected' : ''}>Duel points</option></select></div></div>
+            <div class="chart-wrapper"><canvas id="compare-race-chart"></canvas></div>
+        </section>
+        <div class="compare-deep-dive">
+        ${section('compare-verdict', 'Scorecard & scoring', 'See the metric winners and adjust how they are scored.', `
+            <p class="compare-note">The head-to-head counts metrics won. The weighted result sums their weights; ties split the weight. These are configurable rules, not an objective ranking.</p>
+            <div class="compare-verdict-heroes"><div class="compare-hero ${winnerClass}"><div class="compare-hero-title">Metrics won</div><div class="compare-hero-value">${esc(winnerLabel)}</div><div class="compare-hero-sub">${cmp.winsByMetrics.A} vs ${cmp.winsByMetrics.B} · ${cmp.winsByMetrics.draws} draws</div></div>
+            <div class="compare-hero ${weightedWinnerClass}"><div class="compare-hero-title">Weighted result</div><div class="compare-hero-value">${esc(weightedWinnerLabel)}</div><div class="compare-hero-sub">${esc(cmp.artistA)} ${cmp.winsByMetrics.weightedA} · ${esc(cmp.artistB)} ${cmp.winsByMetrics.weightedB}</div></div></div>
+            <div class="compare-table-wrap"><table class="compare-table"><thead><tr><th>Metric</th><th>${esc(cmp.artistA)}</th><th>${esc(cmp.artistB)}</th><th>Weight</th><th>Winner</th></tr></thead><tbody>${scoreRows}</tbody></table></div>
+            <details class="compare-weight-details" id="compare-customize" ${compareOpenSections.has('compare-customize') ? 'open' : ''}><summary>Customize scoring</summary><p class="compare-note">Strict mode treats same-day repetitions as less desirable. Set a weight to zero to exclude it from the weighted result.</p><label class="compare-toggle-check"><input id="compare-strict-mode" type="checkbox" ${compareStrictMode ? 'checked' : ''}> Strict winner mode</label><div class="compare-weight-grid">${weightRows}</div><div class="compare-weight-actions"><button id="compare-reset-weights" class="secondary-btn">Reset to defaults</button></div></details>`)}
+        ${section('compare-profiles', 'Listening patterns', 'Explore monthly, hourly and weekday profiles.', `<div class="charts-grid">
             <div class="chart-container"><h3>Monthly Trend</h3><div class="chart-wrapper"><canvas id="compare-monthly-chart"></canvas></div></div>
             <div class="chart-container"><h3>Hour of Day Profile</h3><div class="chart-wrapper"><canvas id="compare-hour-chart"></canvas></div></div>
             <div class="chart-container"><h3>Weekday Profile</h3><div class="chart-wrapper"><canvas id="compare-weekday-chart"></canvas></div></div>
             <div class="chart-container"><h3>Time of Day Segments</h3><div class="chart-wrapper"><canvas id="compare-daypart-chart"></canvas></div></div>
-            <div class="chart-container full-width"><h3>Weekly Head-to-Head (recent 24 weeks)</h3><div style="overflow:auto"><table class="compare-table"><thead><tr><th>Week</th><th>${esc(cmp.artistA)} min</th><th>${esc(cmp.artistB)} min</th><th>Winner</th></tr></thead><tbody>${weeklyRows}</tbody></table></div></div>
-            ${overlapSection}
+        </div>`)}
+        ${section('compare-weekly', 'Weekly head-to-head', 'The most recent 24 weeks with listening to either artist.', `<div class="compare-table-wrap"><table class="compare-table"><thead><tr><th>Week</th><th>${esc(cmp.artistA)} min</th><th>${esc(cmp.artistB)} min</th><th>Winner</th></tr></thead><tbody>${weeklyRows}</tbody></table></div>`)}
+        ${section('compare-more', 'More details', 'Listening dates, matching album names and platforms.', overlapSection)}
         </div>`;
 
     const selA = container.querySelector('#compare-artist-a');
@@ -130,10 +160,23 @@ export function renderCompareTab() {
 
     const raceData = cmp.raceSeries?.[compareRaceMetric] || cmp.raceSeries?.minutes;
     charts.renderCompareRaceChart('compare-race-chart', raceData?.labels || cmp.raceLabels, raceData?.a || cmp.raceA, raceData?.b || cmp.raceB, cmp.artistA, cmp.artistB, raceData?.yTitle || 'Cumulative Minutes');
-    charts.renderCompareGroupedBar('compare-monthly-chart', cmp.monthlyLabels, cmp.monthlyA, cmp.monthlyB, cmp.artistA, cmp.artistB, 'Minutes');
-    charts.renderCompareGroupedBar('compare-hour-chart', Array.from({ length: 24 }, (_, i) => String(i)), cmp.summaryA.hourPct, cmp.summaryB.hourPct, cmp.artistA, cmp.artistB, 'Share %');
-    charts.renderCompareGroupedBar('compare-weekday-chart', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], cmp.summaryA.weekdayPct, cmp.summaryB.weekdayPct, cmp.artistA, cmp.artistB, 'Share %');
-    charts.renderCompareGroupedBar('compare-daypart-chart', ['Morning', 'Afternoon', 'Evening', 'Night'], [cmp.summaryA.timeOfDayMinutes.morning, cmp.summaryA.timeOfDayMinutes.afternoon, cmp.summaryA.timeOfDayMinutes.evening, cmp.summaryA.timeOfDayMinutes.night], [cmp.summaryB.timeOfDayMinutes.morning, cmp.summaryB.timeOfDayMinutes.afternoon, cmp.summaryB.timeOfDayMinutes.evening, cmp.summaryB.timeOfDayMinutes.night], cmp.artistA, cmp.artistB, 'Minutes');
+    let profilesRendered = false;
+    const renderProfiles = () => {
+        if (profilesRendered) return;
+        charts.renderCompareGroupedBar('compare-monthly-chart', cmp.monthlyLabels, cmp.monthlyA, cmp.monthlyB, cmp.artistA, cmp.artistB, 'Minutes');
+        charts.renderCompareGroupedBar('compare-hour-chart', Array.from({ length: 24 }, (_, i) => String(i)), cmp.summaryA.hourPct, cmp.summaryB.hourPct, cmp.artistA, cmp.artistB, 'Share %');
+        charts.renderCompareGroupedBar('compare-weekday-chart', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], cmp.summaryA.weekdayPct, cmp.summaryB.weekdayPct, cmp.artistA, cmp.artistB, 'Share %');
+        charts.renderCompareGroupedBar('compare-daypart-chart', ['Morning', 'Afternoon', 'Evening', 'Night'], [cmp.summaryA.timeOfDayMinutes.morning, cmp.summaryA.timeOfDayMinutes.afternoon, cmp.summaryA.timeOfDayMinutes.evening, cmp.summaryA.timeOfDayMinutes.night], [cmp.summaryB.timeOfDayMinutes.morning, cmp.summaryB.timeOfDayMinutes.afternoon, cmp.summaryB.timeOfDayMinutes.evening, cmp.summaryB.timeOfDayMinutes.night], cmp.artistA, cmp.artistB, 'Minutes');
+        profilesRendered = true;
+    };
+    container.querySelectorAll('.compare-details, .compare-weight-details').forEach(details => {
+        details.addEventListener('toggle', () => {
+            if (details.open) compareOpenSections.add(details.id);
+            else compareOpenSections.delete(details.id);
+            if (details.id === 'compare-profiles' && details.open) renderProfiles();
+        });
+    });
+    if (container.querySelector('#compare-profiles')?.open) renderProfiles();
 }
 
 function pickRandomSimilarPair(data) {
