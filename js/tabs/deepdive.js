@@ -1,318 +1,151 @@
-// js/tabs/deepdive.js — Deep Insights tab with listening chains
+// js/tabs/deepdive.js — Listening habits, repeat listening and session flow
 
 import * as store from '../store.js';
-import { esc, escAttr } from '../utils.js';
-import { formatDate } from '../utils.js';
+import { esc, escAttr, formatDate } from '../utils.js';
 import { openDetail } from '../detail.js';
 
-export function renderDeepDiveTab() {
-    const data = window.spotifyData.filtered;
-    const container = document.getElementById('deepdive-content');
-    if (!container) return;
+let chainType = 'track';
+const openSections = new Set();
 
-    const ins = store.calculateDeepInsights(data);
-    const chains = store.calculateListeningChains(data);
-
-    const timeLabels = { morning: '🌅 Morning Person', afternoon: '☀️ Afternoon Listener', evening: '🌆 Evening Listener', night: '🌙 Night Owl' };
-    const timeDesc = { morning: 'Most of your listening happens in the morning (6–12).', afternoon: 'Most of your listening happens in the afternoon (12–18).', evening: 'Most of your listening happens in the evening (18–midnight).', night: 'You listen mostly late at night (midnight–6).' };
-    const totalTime = Object.values(ins.timeMap).reduce((a, b) => a + b, 0) || 1;
-
-    // Build chain HTML sections
-    const trackChainsHtml = buildChainSection('🔗 Track Chains', 'After listening to a track, which track do you play next most often?', chains.trackChains, 'track');
-    const artistChainsHtml = buildChainSection('🎤 Artist Flow', 'After an artist, which artist comes next in your sessions?', chains.artistChains, 'artist');
-    const albumChainsHtml = buildChainSection('💿 Album Transitions', 'After finishing an album, which album do you jump to?', chains.albumChains, 'album');
-
-    // Build session patterns
-    const sessionHtml = buildSessionPatterns(chains.sessions);
-
-    container.innerHTML = `<div class="deepdive-grid">
-
-        <!-- Personality -->
-        <div class="insight-card">
-            <h4><span class="ic-icon">🧠</span> Your Listening Personality</h4>
-            <div class="personality-tag">${timeLabels[ins.dominantTime] || 'Music Lover'}</div>
-            <p class="insight-desc">${timeDesc[ins.dominantTime] || ''}</p>
-            <div style="margin-top:1rem">
-                ${Object.entries(ins.timeMap).map(([t, min]) => `
-                    <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.4rem;font-size:0.82rem">
-                        <span style="min-width:90px;color:var(--text-muted)">${t}</span>
-                        <div style="flex:1;background:var(--gray);border-radius:3px;height:6px;overflow:hidden">
-                            <div style="width:${Math.round((min / totalTime) * 100)}%;height:100%;background:var(--green);border-radius:3px"></div>
-                        </div>
-                        <span style="min-width:40px;text-align:right;font-weight:700">${Math.round(min / 60)}h</span>
-                    </div>`).join('')}
-            </div>
-        </div>
-
-        <!-- Loyal artists -->
-        <div class="insight-card">
-            <h4><span class="ic-icon">💚</span> Most Loyal Artists</h4>
-            <p class="insight-desc">Artists you've listened to across the most different years.</p>
-            <ul class="insight-list">
-                ${ins.loyalArtists.slice(0, 10).map((a, i) => `
-                    <li data-detail-type="artist" data-detail-name="${escAttr(a.artist)}">
-                        <span class="il-rank">${i + 1}</span><span class="il-name">${esc(a.artist)}</span><span class="il-val">${a.years} years</span>
-                    </li>`).join('')}
-            </ul>
-        </div>
-
-        <!-- Hidden gems -->
-        <div class="insight-card">
-            <h4><span class="ic-icon">💎</span> Hidden Gems</h4>
-            <p class="insight-desc">Tracks you play often in short bursts — your real favourites.</p>
-            <ul class="insight-list">
-                ${ins.hiddenGems.slice(0, 10).map((t, i) => `
-                    <li data-detail-type="track" data-detail-name="${escAttr(t.name)}" data-detail-extra="${escAttr(t.artist)}">
-                        <span class="il-rank">${i + 1}</span><span class="il-name">${esc(t.name)}</span><span class="il-val">${t.plays} plays</span>
-                    </li>`).join('')}
-            </ul>
-        </div>
-
-        <!-- Most skipped -->
-        <div class="insight-card">
-            <h4><span class="ic-icon">⏭</span> Most Skipped Tracks</h4>
-            <p class="insight-desc">You keep playing these but rarely finish them.</p>
-            <ul class="insight-list">
-                ${ins.abandonedTracks.slice(0, 10).map((t, i) => `
-                    <li data-detail-type="track" data-detail-name="${escAttr(t.name)}" data-detail-extra="${escAttr(t.artist)}">
-                        <span class="il-rank">${i + 1}</span><span class="il-name">${esc(t.name)}</span><span class="il-val">${t.skipRate}% skipped · ${t.plays} plays</span>
-                    </li>`).join('')}
-                ${ins.abandonedTracks.length ? '' : '<li>No qualifying tracks</li>'}
-            </ul>
-        </div>
-
-        <!-- Replay kings -->
-        <div class="insight-card">
-            <h4><span class="ic-icon">🔁</span> Replay Kings</h4>
-            <p class="insight-desc">Songs you played 3+ times in a single day.</p>
-            <ul class="insight-list">
-                ${ins.replayKings.slice(0, 10).map((r, i) => `
-                    <li data-detail-type="track" data-detail-name="${escAttr(r.track)}" data-detail-extra="${escAttr(r.artist)}">
-                        <span class="il-rank">${i + 1}</span><span class="il-name">${esc(r.track)}</span><span class="il-val">${r.count}x on ${formatDate(r.date)}</span>
-                    </li>`).join('')}
-            </ul>
-        </div>
-
-        <!-- Biggest listening days -->
-        <div class="insight-card">
-            <h4><span class="ic-icon">🎉</span> Biggest Listening Days</h4>
-            <p class="insight-desc">The days with the most track plays ever.</p>
-            <ul class="insight-list">
-                ${ins.topPlayDays.map((d, i) => `
-                    <li><span class="il-rank">${i + 1}</span><span class="il-name">${formatDate(d.date)}</span><span class="il-val">${d.plays} plays</span></li>
-                `).join('')}
-            </ul>
-        </div>
-
-        <!-- Artist diversity -->
-        <div class="insight-card" style="grid-column:1/-1">
-            <h4><span class="ic-icon">📊</span> Artist Diversity Over Time</h4>
-            <p class="insight-desc">How many unique artists you listened to each year.</p>
-            <div style="margin-top:1rem">
-                ${(() => {
-            const max = Math.max(...ins.diversityByYear.map(d => d.uniqueArtists), 1);
-            return ins.diversityByYear.map(d => `
-                        <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.6rem;font-size:0.85rem">
-                            <span style="min-width:45px;font-weight:700;color:var(--text-muted)">${d.year}</span>
-                            <div style="flex:1;background:var(--gray);border-radius:3px;height:8px;overflow:hidden">
-                                <div style="width:${Math.round((d.uniqueArtists / max) * 100)}%;height:100%;background:#17A2B8;border-radius:3px"></div>
-                            </div>
-                            <span style="min-width:80px;font-weight:700">${d.uniqueArtists} artists</span>
-                        </div>`).join('');
-        })()}
-            </div>
-        </div>
-
-        <!-- ═══════ LISTENING CHAINS SECTION ═══════ -->
-        <div class="insight-card chain-section" style="grid-column:1/-1">
-            <h4><span class="ic-icon">🔗</span> Listening Chains & Session Flow</h4>
-            <p class="insight-desc">Discover your listening patterns — what you tend to play after each track, artist, or album.</p>
-        </div>
-
-        ${trackChainsHtml}
-        ${artistChainsHtml}
-        ${albumChainsHtml}
-        ${sessionHtml}
-
-    </div>`;
-
-    // Wire up click-to-detail
-    container.querySelectorAll('[data-detail-type]').forEach(el => {
-        el.style.cursor = 'pointer';
-        el.addEventListener('click', () => {
-            openDetail(el.dataset.detailName, el.dataset.detailType, el.dataset.detailExtra || '', window.spotifyData.full);
-        });
-    });
+function detailButton(name, type, artist, content) {
+    return `<button type="button" class="deepdive-detail" data-detail-type="${type}" data-detail-name="${escAttr(name)}" data-detail-extra="${escAttr(artist || '')}">${content}</button>`;
 }
 
-function buildChainSection(title, description, chains, type) {
-    if (!chains || !chains.length) return '';
+function rankedList(items, describe) {
+    return `<ol class="insight-list">${items.length ? items.map((item, index) => {
+        const { name, artist, type, value, note } = describe(item);
+        const content = `<span class="il-rank">${index + 1}</span><span class="il-name">${esc(name)}${artist ? `<small>${esc(artist)}</small>` : ''}${note ? `<small>${esc(note)}</small>` : ''}</span><span class="il-val">${esc(value)}</span>`;
+        return `<li>${type ? detailButton(name, type, artist, content) : `<div class="deepdive-list-row">${content}</div>`}</li>`;
+    }).join('') : '<li class="insight-desc">No qualifying listening in these filters.</li>'}</ol>`;
+}
 
-    return `
-        <div class="insight-card chain-card" style="grid-column:1/-1">
-            <h4><span class="ic-icon">${title.split(' ')[0]}</span> ${title.split(' ').slice(1).join(' ')}</h4>
-            <p class="insight-desc">${description}</p>
-            <div class="chain-list">
-                ${chains.slice(0, 15).map((c, i) => {
-        const fromAttr = escAttr(c.from);
-        const toAttr = escAttr(c.to);
-        const fromExtra = escAttr(c.fromArtist);
-        const toExtra = escAttr(c.toArtist);
+function card(title, description, body) {
+    return `<section class="insight-card"><h4>${title}</h4><p class="insight-desc">${description}</p>${body}</section>`;
+}
 
-        return `<div class="chain-item">
-                        <span class="chain-rank">${i + 1}</span>
-                        <div class="chain-flow">
-                            <span class="chain-from" data-detail-type="${type}" data-detail-name="${fromAttr}" data-detail-extra="${fromExtra}">${esc(c.from)}</span>
-                            <span class="chain-arrow">→</span>
-                            <span class="chain-to" data-detail-type="${type}" data-detail-name="${toAttr}" data-detail-extra="${toExtra}">${esc(c.to)}</span>
-                        </div>
-                        <div class="chain-stats">
-                            <span class="chain-count">${c.count}x</span>
-                            <span class="chain-pct">${c.pct}%</span>
-                        </div>
-                    </div>`;
-    }).join('')}
-            </div>
-        </div>`;
+function bars(items) {
+    const max = Math.max(...items.map(item => item.value), 1);
+    return `<div class="deepdive-bars">${items.map(item => `<div class="deepdive-bar-row"><span>${esc(item.label)}</span><span class="deepdive-bar" aria-hidden="true"><span style="width:${item.value / max * 100}%"></span></span><strong>${esc(item.display)}</strong></div>`).join('')}</div>`;
+}
+
+function disclosure(id, title, description, body) {
+    return `<details class="deepdive-section" id="${id}" ${openSections.has(id) ? 'open' : ''}><summary><strong>${title}</strong><span>${description}</span></summary>${body}</details>`;
+}
+
+export function renderDeepDiveTab() {
+    const container = document.getElementById('deepdive-content');
+    if (!container) return;
+    const music = window.spotifyData.filtered.filter(row => !row.isPodcast && row.trackName);
+    if (!music.length) {
+        container.innerHTML = '<div class="insight-card"><h2>Deep Dive</h2><p class="insight-desc">No music within the current filters. Adjust the filters to explore your listening.</p></div>';
+        return;
+    }
+
+    const ins = store.calculateDeepInsights(music);
+    const chains = store.calculateListeningChains(music);
+    const sessions = chains.sessions;
+    const dates = music.map(row => row.date).sort();
+    const totalTime = Object.values(ins.timeMap).reduce((sum, minutes) => sum + minutes, 0);
+    const timeLabels = { morning: 'Morning (06-12)', afternoon: 'Afternoon (12-18)', evening: 'Evening (18-24)', night: 'Night (00-06)' };
+    const rhythm = card('Listening rhythm', 'Share of listening minutes by time of day, not session start time.',
+        `<p class="personality-tag">${totalTime ? esc(timeLabels[ins.dominantTime]) : 'No listening minutes'}</p>${bars(Object.entries(ins.timeMap).map(([time, minutes]) => ({
+            label: timeLabels[time], value: minutes,
+            display: `${Math.round(minutes / 60)} h · ${totalTime ? Math.round(minutes / totalTime * 100) : 0}%`
+        })))}`);
+    const sessionTotal = sessions.length;
+    const longestTracks = sessions.reduce((max, session) => Math.max(max, session.trackCount), 0);
+    const longestMinutes = Math.round(sessions.reduce((max, session) => Math.max(max, session.durationMin), 0));
+    const sessionStats = [
+        ['Sessions', sessionTotal.toLocaleString()],
+        ['Plays / session', sessionTotal ? (music.length / sessionTotal).toFixed(1) : '0'],
+        ['Minutes / session', sessionTotal ? Math.round(sessions.reduce((sum, session) => sum + session.durationMin, 0) / sessionTotal) : 0],
+        ['Most plays in a session', longestTracks],
+        ['Most minutes in a session', longestMinutes]
+    ];
+    const snapshot = card('Session snapshot', 'Music plays are grouped when consecutive timestamps are at most 30 minutes apart. Minutes are actual listening time, not elapsed session length.',
+        `<div class="session-stats-grid">${sessionStats.map(([label, value]) => `<div class="session-stat"><div class="ss-val">${value}</div><div class="ss-label">${label}</div></div>`).join('')}</div>`);
+
+    const loyalty = card('Artists across the years', 'Distinct recorded years with listening; not necessarily consecutive years.',
+        rankedList(ins.loyalArtists, item => ({ name: item.artist, type: 'artist', value: `${item.years} years`, note: item.yearList.join(', ') })));
+    const repeats = card('On repeat', 'Songs played at least 3 times on the same calendar day. Each row is a song-day.',
+        rankedList(ins.replayKings, item => ({ name: item.track, artist: item.artist, type: 'track', value: `${item.count} plays`, note: formatDate(item.date) })));
+    const skipped = card('Frequently skipped', 'At least 10 plays and 50% marked skipped. This is the recorded skip flag, not an estimate of song completion.',
+        rankedList(ins.abandonedTracks, item => ({ name: item.name, artist: item.artist, type: 'track', value: `${item.skipRate}% skipped`, note: `${item.plays} total plays` })));
+    const shortListens = card('Frequent short listens', 'At least 20 plays averaging under 2.5 minutes. These may be short songs or partial listens, not necessarily hidden favourites.',
+        rankedList(ins.hiddenGems, item => ({ name: item.name, artist: item.artist, type: 'track', value: `${item.plays} plays` })));
+    const history = card('Artist variety by year', 'Unique artists in each recorded year; partial years are not normalized.',
+        bars(ins.diversityByYear.map(item => ({ label: String(item.year), value: item.uniqueArtists, display: `${item.uniqueArtists} artists` }))))
+        + card('Busiest music days', 'Calendar days ranked by music play count, rather than listening minutes.',
+            rankedList(ins.topPlayDays, item => ({ name: formatDate(item.date), value: `${item.plays} plays` })));
+
+    container.innerHTML = `
+        <div class="deepdive-heading"><h2>Deep Dive</h2><p class="insight-desc">Music within your current filters · ${music.length.toLocaleString()} plays · ${formatDate(dates[0])} - ${formatDate(dates[dates.length - 1])}. Open a song or artist for its full-history detail.</p></div>
+        <div class="deepdive-grid">${rhythm}${snapshot}</div>
+        <section class="deepdive-section"><h3>Songs &amp; artists</h3><p class="insight-desc">Long-term listening, daily repeats and skip patterns.</p><div class="deepdive-grid">${loyalty}${repeats}${skipped}</div>
+            ${disclosure('deepdive-short-listens', 'Frequent short listens', 'A separate listening pattern, not a favourites ranking.', shortListens)}
+        </section>
+        <section class="deepdive-section"><h3>What comes next?</h3><p class="insight-desc">Changes between consecutive music plays within the same 30-minute session window. Repeats of the same item are excluded. Percentages describe each source item's outgoing changes, not all listening; an album change does not imply album completion.</p>
+            <label class="deepdive-flow-control" for="deepdive-chain-type">Transitions<select id="deepdive-chain-type" class="mini-select">${[['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums']].map(([value, label]) => `<option value="${value}" ${chainType === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+            <div id="deepdive-chains">${buildChainList(chains[`${chainType}Chains`], chainType)}</div>
+        </section>
+        ${disclosure('deepdive-session-details', 'Session patterns', 'Duration, starting times and the songs that open or close sessions.', buildSessionPatterns(sessions))}
+        ${disclosure('deepdive-history', 'More history', 'Yearly artist variety and your busiest music days.', `<div class="deepdive-grid">${history}</div>`)}`;
+
+    function bindDetails(root) {
+        root.querySelectorAll('[data-detail-type]').forEach(button => button.addEventListener('click', () => {
+            openDetail(button.dataset.detailName, button.dataset.detailType, button.dataset.detailExtra || '', window.spotifyData.full);
+        }));
+    }
+    bindDetails(container);
+    container.querySelector('#deepdive-chain-type').addEventListener('change', event => {
+        chainType = event.target.value;
+        const list = container.querySelector('#deepdive-chains');
+        list.innerHTML = buildChainList(chains[`${chainType}Chains`], chainType);
+        bindDetails(list);
+    });
+    container.querySelectorAll('details.deepdive-section').forEach(details => details.addEventListener('toggle', () => {
+        if (details.open) openSections.add(details.id);
+        else openSections.delete(details.id);
+    }));
+}
+
+function buildChainList(chains, type) {
+    if (!chains.length) return '<p class="insight-desc">No changes between these items within a listening session.</p>';
+    return `<ol class="chain-list">${chains.slice(0, 15).map((chain, index) => `<li class="chain-item">
+        <span class="chain-rank">${index + 1}</span><div class="chain-flow">
+            ${detailButton(chain.from, type, chain.fromArtist, `<span>${esc(chain.from)}</span>${chain.fromArtist ? `<small>${esc(chain.fromArtist)}</small>` : ''}`)}
+            <span class="chain-arrow" aria-label="followed by">→</span>
+            ${detailButton(chain.to, type, chain.toArtist, `<span>${esc(chain.to)}</span>${chain.toArtist ? `<small>${esc(chain.toArtist)}</small>` : ''}`)}
+        </div><div class="chain-stats"><span class="chain-count">${chain.count} times</span><span class="chain-pct">${chain.pct}% from this source</span></div>
+    </li>`).join('')}</ol>`;
 }
 
 function buildSessionPatterns(sessions) {
-    if (!sessions || !sessions.length) return '';
-
-    const totalSessions = sessions.length;
-    const avgLength = sessions.reduce((s, se) => s + se.trackCount, 0) / totalSessions;
-    const avgDuration = sessions.reduce((s, se) => s + se.durationMin, 0) / totalSessions;
-    const longestSession = sessions.reduce((best, se) => se.trackCount > best.trackCount ? se : best, sessions[0]);
-    const longestDuration = sessions.reduce((best, se) => se.durationMin > best.durationMin ? se : best, sessions[0]);
-
-    // Session duration distribution buckets
-    const buckets = { '< 5 min': 0, '5–15 min': 0, '15–30 min': 0, '30–60 min': 0, '1–2 hours': 0, '2+ hours': 0 };
-    sessions.forEach(se => {
-        const m = se.durationMin;
-        if (m < 5) buckets['< 5 min']++;
-        else if (m < 15) buckets['5–15 min']++;
-        else if (m < 30) buckets['15–30 min']++;
-        else if (m < 60) buckets['30–60 min']++;
-        else if (m < 120) buckets['1–2 hours']++;
-        else buckets['2+ hours']++;
-    });
-    const maxBucket = Math.max(...Object.values(buckets), 1);
-
-    // Session time-of-day distribution
-    const timeSlots = { morning: 0, afternoon: 0, evening: 0, night: 0 };
-    sessions.forEach(se => {
-        if (!se.tracks.length) return;
-        const h = se.tracks[0].hour;
-        if (h >= 6 && h < 12) timeSlots.morning++;
-        else if (h >= 12 && h < 18) timeSlots.afternoon++;
-        else if (h >= 18) timeSlots.evening++;
-        else timeSlots.night++;
-    });
-    const maxSlot = Math.max(...Object.values(timeSlots), 1);
-    const slotLabels = { morning: '🌅 Morning', afternoon: '☀️ Afternoon', evening: '🌆 Evening', night: '🌙 Night' };
-
-    // Most common session starters
-    const starterCounts = {};
-    sessions.forEach(se => {
-        if (se.tracks.length) {
-            const t = se.tracks[0];
-            const key = `${t.trackName}|||${t.artistName}`;
-            starterCounts[key] = (starterCounts[key] || 0) + 1;
+    if (!sessions.length) return '<p class="insight-desc">No listening sessions within these filters.</p>';
+    const buckets = [
+        { label: 'Under 5 min', max: 5, value: 0 }, { label: '5-15 min', max: 15, value: 0 },
+        { label: '15-30 min', max: 30, value: 0 }, { label: '30-60 min', max: 60, value: 0 },
+        { label: '1-2 hours', max: 120, value: 0 }, { label: '2+ hours', max: Infinity, value: 0 }
+    ];
+    const starts = { Morning: 0, Afternoon: 0, Evening: 0, Night: 0 };
+    const endpoints = { first: new Map(), last: new Map() };
+    sessions.forEach(session => {
+        buckets.find(bucket => session.durationMin < bucket.max).value++;
+        const hour = session.tracks[0].hour;
+        starts[hour < 6 ? 'Night' : hour < 12 ? 'Morning' : hour < 18 ? 'Afternoon' : 'Evening']++;
+        for (const [side, track] of [['first', session.tracks[0]], ['last', session.tracks[session.tracks.length - 1]]]) {
+            const key = JSON.stringify([track.trackName, track.artistName]);
+            if (!endpoints[side].has(key)) endpoints[side].set(key, { name: track.trackName, artist: track.artistName, count: 0 });
+            endpoints[side].get(key).count++;
         }
     });
-    const topStarters = Object.entries(starterCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(([key, count]) => {
-            const [track, artist] = key.split('|||');
-            return { track, artist, count };
-        });
-
-    // Most common session closers
-    const closerCounts = {};
-    sessions.forEach(se => {
-        if (se.tracks.length) {
-            const t = se.tracks[se.tracks.length - 1];
-            const key = `${t.trackName}|||${t.artistName}`;
-            closerCounts[key] = (closerCounts[key] || 0) + 1;
-        }
-    });
-    const topClosers = Object.entries(closerCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(([key, count]) => {
-            const [track, artist] = key.split('|||');
-            return { track, artist, count };
-        });
-
-    return `
-        <div class="insight-card" style="grid-column:1/-1">
-            <h4><span class="ic-icon">📱</span> Session Patterns</h4>
-            <p class="insight-desc">Analysis of your listening sessions (groups of consecutive plays with &lt;30 min gaps).</p>
-            <div class="session-stats-grid">
-                <div class="session-stat"><div class="ss-val">${totalSessions.toLocaleString()}</div><div class="ss-label">Total Sessions</div></div>
-                <div class="session-stat"><div class="ss-val">${avgLength.toFixed(1)}</div><div class="ss-label">Avg Tracks/Session</div></div>
-                <div class="session-stat"><div class="ss-val">${Math.round(avgDuration)}</div><div class="ss-label">Avg Min/Session</div></div>
-                <div class="session-stat"><div class="ss-val">${longestSession.trackCount}</div><div class="ss-label">Longest Session (tracks)</div></div>
-                <div class="session-stat"><div class="ss-val">${Math.round(longestDuration.durationMin)}</div><div class="ss-label">Longest Session (min)</div></div>
-            </div>
-        </div>
-
-        <div class="insight-card">
-            <h4><span class="ic-icon">📊</span> Session Duration Distribution</h4>
-            <p class="insight-desc">How long your listening sessions typically last.</p>
-            <div style="margin-top:0.8rem">
-                ${Object.entries(buckets).map(([label, count]) => `
-                    <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;font-size:0.82rem">
-                        <span style="min-width:80px;color:var(--text-muted)">${label}</span>
-                        <div style="flex:1;background:var(--gray);border-radius:3px;height:8px;overflow:hidden">
-                            <div style="width:${Math.round((count / maxBucket) * 100)}%;height:100%;background:var(--green);border-radius:3px"></div>
-                        </div>
-                        <span style="min-width:40px;text-align:right;font-weight:700">${count}</span>
-                    </div>`).join('')}
-            </div>
-        </div>
-
-        <div class="insight-card">
-            <h4><span class="ic-icon">🕐</span> Session Start Times</h4>
-            <p class="insight-desc">When you tend to start your listening sessions.</p>
-            <div style="margin-top:0.8rem">
-                ${Object.entries(timeSlots).map(([key, count]) => `
-                    <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;font-size:0.82rem">
-                        <span style="min-width:110px">${slotLabels[key]}</span>
-                        <div style="flex:1;background:var(--gray);border-radius:3px;height:8px;overflow:hidden">
-                            <div style="width:${Math.round((count / maxSlot) * 100)}%;height:100%;background:#17A2B8;border-radius:3px"></div>
-                        </div>
-                        <span style="min-width:40px;text-align:right;font-weight:700">${count}</span>
-                        <span style="font-size:0.75rem;color:var(--text-muted)">(${((count / totalSessions) * 100).toFixed(0)}%)</span>
-                    </div>`).join('')}
-            </div>
-        </div>
-
-        <div class="insight-card">
-            <h4><span class="ic-icon">▶️</span> Session Starters</h4>
-            <p class="insight-desc">Tracks you most often start your listening sessions with.</p>
-            <ul class="insight-list">
-                ${topStarters.map((s, i) => `
-                    <li data-detail-type="track" data-detail-name="${escAttr(s.track)}" data-detail-extra="${escAttr(s.artist)}">
-                        <span class="il-rank">${i + 1}</span>
-                        <span class="il-name">${esc(s.track)}</span>
-                        <span class="il-val">${s.count}x</span>
-                    </li>`).join('')}
-            </ul>
-        </div>
-
-        <div class="insight-card">
-            <h4><span class="ic-icon">⏹️</span> Session Closers</h4>
-            <p class="insight-desc">The last tracks you listen to before stopping.</p>
-            <ul class="insight-list">
-                ${topClosers.map((s, i) => `
-                    <li data-detail-type="track" data-detail-name="${escAttr(s.track)}" data-detail-extra="${escAttr(s.artist)}">
-                        <span class="il-rank">${i + 1}</span>
-                        <span class="il-name">${esc(s.track)}</span>
-                        <span class="il-val">${s.count}x</span>
-                    </li>`).join('')}
-            </ul>
-        </div>`;
+    const endpointsList = side => rankedList([...endpoints[side].values()].sort((a, b) => b.count - a.count).slice(0, 8),
+        item => ({ ...item, type: 'track', value: `${item.count} sessions` }));
+    return `<div class="deepdive-grid">${card('Session listening time', 'Total listened minutes per session, including single-play sessions.',
+        bars(buckets.map(bucket => ({ ...bucket, display: `${bucket.value} sessions` }))))}
+        ${card('When sessions start', 'Share of sessions by the first play time. Different from the listening-minute distribution above.',
+            bars(Object.entries(starts).map(([label, value]) => ({ label, value, display: `${value} · ${Math.round(value / sessions.length * 100)}%` }))))}
+        ${card('Session openers', 'The first song in each recorded session.', endpointsList('first'))}
+        ${card('Session closers', 'The last recorded song in each session; this does not imply it was completed.', endpointsList('last'))}
+    </div>`;
 }
-

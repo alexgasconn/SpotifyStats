@@ -2104,8 +2104,152 @@ button.overview-recent-card {
 /* ── DEEP DIVE ── */
 .deepdive-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
     gap: 1.5rem;
+}
+
+.deepdive-heading {
+    margin-bottom: 1.25rem;
+}
+
+.deepdive-heading h2,
+.deepdive-section h3 {
+    margin-bottom: 0.5rem;
+}
+
+.deepdive-section {
+    margin-top: 1.5rem;
+}
+
+.deepdive-section > .deepdive-grid {
+    margin-top: 1rem;
+}
+
+details.deepdive-section {
+    border: 1px solid var(--gray);
+    border-radius: var(--radius);
+    padding: 1rem;
+}
+
+.deepdive-section > summary {
+    cursor: pointer;
+    line-height: 1.5;
+}
+
+.deepdive-section > summary > span {
+    display: block;
+    margin-top: 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.deepdive-section[open] > summary {
+    margin-bottom: 1rem;
+}
+
+.deepdive-flow-control {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.deepdive-detail,
+.deepdive-list-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    width: 100%;
+    text-align: left;
+    color: inherit;
+    font: inherit;
+}
+
+.deepdive-detail {
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+#deepdive-content .insight-list li {
+    cursor: default;
+}
+
+#deepdive-content .il-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#deepdive-content .il-name small,
+#deepdive-content .chain-flow small {
+    display: block;
+    color: var(--text-muted);
+    font-weight: 400;
+    font-size: 0.75rem;
+    margin-top: 0.2rem;
+}
+
+#deepdive-content .il-val {
+    white-space: normal;
+    text-align: right;
+    flex: 0 0 5.5rem;
+}
+
+.deepdive-bars {
+    margin-top: 1rem;
+}
+
+.deepdive-bar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(20px, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.65rem;
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.deepdive-bar-row strong {
+    text-align: right;
+}
+
+.deepdive-bar,
+.deepdive-bar > span {
+    display: block;
+    height: 7px;
+    border-radius: 4px;
+    background: var(--gray);
+}
+
+.deepdive-bar > span {
+    background: var(--green);
+}
+
+#deepdive-content .chain-list {
+    list-style: none;
+}
+
+#deepdive-content .chain-flow .deepdive-detail {
+    display: block;
+    flex: 1;
+    overflow-wrap: anywhere;
+}
+
+#deepdive-content .chain-stats {
+    max-width: 8rem;
+    flex-direction: column;
+    align-items: flex-end;
+    flex-shrink: 0;
+    text-align: right;
+}
+
+#deepdive-content .chain-count,
+#deepdive-content .chain-pct {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--text-muted);
 }
 
 .insight-card {

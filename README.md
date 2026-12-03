@@ -405,11 +405,10 @@ Filtered dataset and date-level calendar aggregates. The Streaks tab uses the fu
 
 ### What user sees
 
-- behavior cards (personality, loyalty, hidden gems, skipped tracks, replay kings)
-- diversity over time bars
-- listening habits summary
-- chain analysis sections
-- session pattern analysis
+- A compact listening-rhythm and session snapshot, scoped explicitly to filtered music.
+- A **Songs & artists** section: artists across recorded years, daily repeats, and frequently skipped songs.
+- One **What comes next?** list with a songs/artists/albums selector, instead of three repeated transition sections.
+- Secondary **Frequent short listens**, **Session patterns**, and **More history** disclosures retain short-listen rankings, session distributions/openers/closers, yearly artist variety, and busiest days without crowding the default view.
 
 ### Data used
 
@@ -424,15 +423,16 @@ Filtered music events and sessionized sequence data.
 ### Algorithms behind insights
 
 - loyalty: distinct-year coverage by artist
-- hidden gems: plays >= 20 and avg duration < 2.5 min
+- frequent short listens (store field `hiddenGems`): plays >= 20 and avg duration < 2.5 min; not evidence of favourite songs or complete plays
 - abandoned tracks: high skip rate with minimum play count
 - replay kings: same track repeated >= 3 times/day
-- chain transitions: previous-to-next transitions within <= 30 min gaps
-- sessionization: contiguous plays under inactivity threshold
+- chain transitions: previous-to-next changes within <= 30 min timestamp gaps; song/album identities include artists. Percentages use outgoing changes from that source, excluding repeats, not all plays. Album changes do not imply completion.
+- sessionization: contiguous plays under the same threshold, including single-play sessions; duration is summed listened minutes, not elapsed time
 
 ### Interactivity
 
-- many list rows are detail-clickable to open entity modal
+- Keyboard-accessible song/artist/album buttons open full-history details.
+- Transition selection and expanded disclosures survive filtered rerenders.
 
 ## F1 Championship
 
@@ -977,7 +977,6 @@ Very large history exports can increase:
 ## Limitations and Known Issues
 
 - Calendar streak year extraction in `streaks` tab currently references `endTime` for year derivation; this may not exist on normalized events and can affect year toggles.
-- Deep Dive "shuffle" and "offline" habit percentages rely on properties not explicitly persisted in normalized output, so reported values may default to zero unless source model is extended.
 - Explorer tab includes a word-cloud function that may not be wired in all render paths.
 - No automated test suite is included yet.
 - No server-side persistence; all analytics reset on page refresh.

@@ -2721,7 +2721,7 @@ export function filterAfkLikeSessions(data) {
 
 export function calculateListeningChains(data) {
     const sorted = [...data].filter(d => !d.isPodcast && d.trackName).sort((a, b) => a.ts - b.ts);
-    if (sorted.length < 2) return { trackChains: [], artistChains: [], albumChains: [], sessions: [] };
+    if (!sorted.length) return { trackChains: [], artistChains: [], albumChains: [], sessions: [] };
 
     // Build transitions (only count within session = gap < 30 min)
     const trackTransitions = {};
@@ -2738,10 +2738,12 @@ export function calculateListeningChains(data) {
         if (gap > SESSION_GAP_MS) continue;
 
         // Track chains
-        if (prev.trackName && curr.trackName && prev.trackName !== curr.trackName) {
-            const key = `${prev.trackName}|||${prev.artistName || ''}|||${curr.trackName}|||${curr.artistName || ''}`;
+        const previousTrack = JSON.stringify([prev.trackName, prev.artistName || '']);
+        const currentTrack = JSON.stringify([curr.trackName, curr.artistName || '']);
+        if (previousTrack !== currentTrack) {
+            const key = JSON.stringify([prev.trackName, prev.artistName || '', curr.trackName, curr.artistName || '']);
             trackTransitions[key] = (trackTransitions[key] || 0) + 1;
-            trackFromCounts[prev.trackName] = (trackFromCounts[prev.trackName] || 0) + 1;
+            trackFromCounts[previousTrack] = (trackFromCounts[previousTrack] || 0) + 1;
         }
 
         // Artist chains
@@ -2752,17 +2754,19 @@ export function calculateListeningChains(data) {
         }
 
         // Album chains
-        if (prev.albumName && curr.albumName && prev.albumName !== curr.albumName) {
-            const key = `${prev.albumName}|||${prev.artistName || ''}|||${curr.albumName}|||${curr.artistName || ''}`;
+        const previousAlbum = JSON.stringify([prev.albumName, prev.artistName || '']);
+        const currentAlbum = JSON.stringify([curr.albumName, curr.artistName || '']);
+        if (prev.albumName && curr.albumName && previousAlbum !== currentAlbum) {
+            const key = JSON.stringify([prev.albumName, prev.artistName || '', curr.albumName, curr.artistName || '']);
             albumTransitions[key] = (albumTransitions[key] || 0) + 1;
-            albumFromCounts[`${prev.albumName}|||${prev.artistName || ''}`] = (albumFromCounts[`${prev.albumName}|||${prev.artistName || ''}`] || 0) + 1;
+            albumFromCounts[previousAlbum] = (albumFromCounts[previousAlbum] || 0) + 1;
         }
     }
 
     const trackChains = Object.entries(trackTransitions)
         .map(([key, count]) => {
-            const [from, fromArtist, to, toArtist] = key.split('|||');
-            const total = trackFromCounts[from] || 1;
+            const [from, fromArtist, to, toArtist] = JSON.parse(key);
+            const total = trackFromCounts[JSON.stringify([from, fromArtist])];
             return { from, fromArtist, to, toArtist, count, pct: +((count / total) * 100).toFixed(1) };
         })
         .sort((a, b) => b.count - a.count)
@@ -2779,8 +2783,8 @@ export function calculateListeningChains(data) {
 
     const albumChains = Object.entries(albumTransitions)
         .map(([key, count]) => {
-            const [from, fromArtist, to, toArtist] = key.split('|||');
-            const total = albumFromCounts[`${from}|||${fromArtist}`] || 1;
+            const [from, fromArtist, to, toArtist] = JSON.parse(key);
+            const total = albumFromCounts[JSON.stringify([from, fromArtist])];
             return { from, fromArtist, to, toArtist, count, pct: +((count / total) * 100).toFixed(1) };
         })
         .sort((a, b) => b.count - a.count)
