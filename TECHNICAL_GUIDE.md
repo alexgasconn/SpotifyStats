@@ -151,7 +151,7 @@ Top items supports scoring by plays, minutes, and F1 points.
 
 ### 5.3 Temporal analytics
 
-- calculateAggregatedTimeline(data, unit)
+- calculateAggregatedTimeline(data, unit, metric = 'minutes')
 - calculateSkipRateTrend(data, unit)
 - calculateTemporalDistribution(data, groupBy)
 - calculateSeasonDistribution(data)

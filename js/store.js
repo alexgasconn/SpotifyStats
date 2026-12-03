@@ -458,10 +458,12 @@ function countLongestStreak(dates, maxGap = _cfg.streakGapDays) {
     return longest;
 }
 
-export function calculateAggregatedTimeline(data, unit = 'week') {
+export function calculateAggregatedTimeline(data, unit = 'week', metric = 'minutes') {
+    if (!['plays', 'minutes', 'points'].includes(metric)) throw new Error(`Unsupported timeline metric: ${metric}`);
     if (!data || !data.length) return [];
-    const map = {};
+    const buckets = new Map();
     data.forEach(d => {
+        if (metric === 'points' && (d.isPodcast || !d.trackName)) return;
         let key;
         switch (unit) {
             case 'year': key = `${d.year}-01-01`; break;
@@ -469,10 +471,16 @@ export function calculateAggregatedTimeline(data, unit = 'week') {
             case 'week': key = getStartOfWeek(d.ts); break;
             default: key = d.date;
         }
-        map[key] = (map[key] || 0) + d.durationMin;
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(d);
     });
-    return Object.entries(map)
-        .map(([date, minutes]) => ({ x: date, y: Math.round(minutes) }))
+    return [...buckets]
+        .map(([date, entries]) => {
+            const value = metric === 'plays' ? entries.length
+                : metric === 'points' ? calculateTopItems(entries, 'trackName', 'points', Infinity).reduce((sum, item) => sum + item.points, 0)
+                    : entries.reduce((sum, entry) => sum + entry.durationMin, 0);
+            return { x: date, y: Math.round(value) };
+        })
         .sort((a, b) => new Date(a.x) - new Date(b.x));
 }
 

@@ -34,18 +34,20 @@ const noLegend = { legend: { display: false }, datalabels: false };
 
 // ── TIMELINE ──────────────────────────────────────────────────────────────────
 
-export function renderTimelineChart(data, unit = 'week') {
+export function renderTimelineChart(data, unit = 'week', metric = 'minutes') {
+    const label = { plays: 'Plays', minutes: 'Minutes', points: 'Points' }[metric];
+    const suffix = { plays: 'plays', minutes: 'min', points: 'pts' }[metric];
     make('timeline-chart', {
         type: 'bar',
         data: {
-            datasets: [{ label: 'Minutes', data, backgroundColor: 'rgba(29,185,84,0.7)', borderColor: GREEN, borderWidth: 1, borderRadius: 2 }]
+            datasets: [{ label, data, backgroundColor: 'rgba(29,185,84,0.7)', borderColor: GREEN, borderWidth: 1, borderRadius: 2 }]
         },
         options: {
             responsive: true, maintainAspectRatio: false,
-            plugins: { ...noLegend, tooltip: { callbacks: { title: items => formatDate(items[0]?.parsed?.x), label: ctx => `${Math.round(ctx.raw.y).toLocaleString()} min` } } },
+            plugins: { ...noLegend, tooltip: { callbacks: { title: items => formatDate(items[0]?.parsed?.x), label: ctx => `${Math.round(ctx.raw.y).toLocaleString()} ${suffix}` } } },
             scales: {
                 x: { type: 'time', time: { unit, tooltipFormat: 'dd/MM/yyyy', displayFormats: { day: 'dd/MM/yyyy', week: 'dd/MM/yyyy', month: 'dd/MM/yyyy', year: 'dd/MM/yyyy' } }, ticks: { color: TICK, callback: value => formatDate(value) }, grid: { color: GRID } },
-                y: { ticks: { color: TICK }, grid: { color: GRID }, title: { display: true, text: 'Minutes', color: TICK } }
+                y: { beginAtZero: true, ticks: { color: TICK, precision: 0 }, grid: { color: GRID }, title: { display: true, text: label, color: TICK } }
             }
         }
     });

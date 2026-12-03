@@ -6,6 +6,7 @@ import { esc, escAttr, formatDate } from '../utils.js';
 import { openDetail } from '../detail.js';
 
 let currentTimelineUnit = 'week';
+let currentTimelineMetric = 'plays';
 let topTracksN = 10;
 let topArtistsN = 10;
 let topAlbumsN = 10;
@@ -18,6 +19,13 @@ let configuredData = null;
 export function renderOverview() {
     const nextTopN = store.getConfig().topN;
     const fullData = window.spotifyData.full;
+    if (configuredData !== fullData) {
+        currentTimelineUnit = 'week';
+        currentTimelineMetric = 'plays';
+        tracksSortBy = 'plays';
+        artistsSortBy = 'plays';
+        albumsSortBy = 'plays';
+    }
     if (configuredTopN !== nextTopN || configuredData !== fullData) {
         topTracksN = nextTopN;
         topArtistsN = nextTopN;
@@ -50,8 +58,8 @@ function renderKPIs(data) {
     const discoveryRate = k.totalPlays && k.uniqueTracks ? ((k.uniqueTracks / music.length) * 100).toFixed(1) : '0';
 
     grid.innerHTML = `
-        <div class="kpi-card"><div class="kpi-icon">⏱</div><h4>Total Hours</h4><div class="kpi-value">${fmt(k.totalHours)}</div><div class="kpi-sub">${fmt(k.totalDays)} full days</div></div>
         <div class="kpi-card"><div class="kpi-icon">▶</div><h4>Total Plays</h4><div class="kpi-value">${fmt(k.totalPlays)}</div><div class="kpi-sub">${fmt(k.totalMinutes)} minutes</div></div>
+        <div class="kpi-card"><div class="kpi-icon">⏱</div><h4>Total Hours</h4><div class="kpi-value">${fmt(k.totalHours)}</div><div class="kpi-sub">${fmt(k.totalDays)} full days</div></div>
         <div class="kpi-card"><div class="kpi-icon">🎵</div><h4>Unique Tracks</h4><div class="kpi-value">${fmt(k.uniqueTracks)}</div><div class="kpi-sub">across ${fmt(k.uniqueAlbums)} albums</div></div>
         <div class="kpi-card"><div class="kpi-icon">🎤</div><h4>Unique Artists</h4><div class="kpi-value">${fmt(k.uniqueArtists)}</div><div class="kpi-sub">artists discovered</div></div>
         <div class="kpi-card"><div class="kpi-icon">📅</div><h4>Active Days</h4><div class="kpi-value">${fmt(k.activeDays)}</div><div class="kpi-sub">${fmt(k.avgPerDay)} min/day avg</div></div>
@@ -66,12 +74,12 @@ function renderKPIs(data) {
 function renderFunFacts(data) {
     let container = document.getElementById('overview-fun-facts');
     if (!container) {
-        const kpiGrid = document.getElementById('kpi-grid');
-        if (!kpiGrid) return;
+        const overview = document.getElementById('overview-tab');
+        if (!overview) return;
         container = document.createElement('div');
         container.id = 'overview-fun-facts';
         container.className = 'overview-fun-facts';
-        kpiGrid.insertAdjacentElement('afterend', container);
+        overview.appendChild(container);
     }
 
     const music = data.filter(d => !d.isPodcast && d.trackName);
@@ -165,8 +173,12 @@ function renderTopListInto(containerId, items, type, sortBy) {
 }
 
 function updateTimelineChart() {
-    const data = store.calculateAggregatedTimeline(window.spotifyData.filtered, currentTimelineUnit);
-    charts.renderTimelineChart(data, currentTimelineUnit);
+    const data = store.calculateAggregatedTimeline(window.spotifyData.filtered, currentTimelineUnit, currentTimelineMetric);
+    charts.renderTimelineChart(data, currentTimelineUnit, currentTimelineMetric);
+    const note = document.getElementById('timeline-metric-note');
+    if (note) note.textContent = currentTimelineMetric === 'points'
+        ? 'Total song points awarded using Top lists weekly scoring within each period. Boundary weeks may be partial; podcasts do not earn points.'
+        : 'All filtered listening, including podcasts. Change the metric or period to explore your activity.';
 }
 
 function setupTimelineControls() {
@@ -175,12 +187,20 @@ function setupTimelineControls() {
         btn.replaceWith(clone);
     });
     document.querySelectorAll('.time-agg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.unit === currentTimelineUnit);
+        btn.setAttribute('aria-pressed', String(btn.dataset.unit === currentTimelineUnit));
         btn.addEventListener('click', () => {
             currentTimelineUnit = btn.dataset.unit;
-            document.querySelectorAll('.time-agg-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
+            document.querySelectorAll('.time-agg-btn').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.setAttribute('aria-pressed', String(b === btn));
+            });
             updateTimelineChart();
         });
+    });
+    setupSortSelect('timeline-metric', currentTimelineMetric, value => {
+        currentTimelineMetric = value;
+        updateTimelineChart();
     });
 }
 
@@ -188,9 +208,9 @@ function setupTopNControls() {
     setupTopNFor('top-tracks-table', n => { topTracksN = n; renderTopLists(window.spotifyData.filtered); });
     setupTopNFor('top-artists-table', n => { topArtistsN = n; renderTopLists(window.spotifyData.filtered); });
     setupTopNFor('top-albums-table', n => { topAlbumsN = n; renderTopLists(window.spotifyData.filtered); });
-    setupSortSelect('tracks-sort-by', v => { tracksSortBy = v; renderTopLists(window.spotifyData.filtered); });
-    setupSortSelect('artists-sort-by', v => { artistsSortBy = v; renderTopLists(window.spotifyData.filtered); });
-    setupSortSelect('albums-sort-by', v => { albumsSortBy = v; renderTopLists(window.spotifyData.filtered); });
+    setupSortSelect('tracks-sort-by', tracksSortBy, v => { tracksSortBy = v; renderTopLists(window.spotifyData.filtered); });
+    setupSortSelect('artists-sort-by', artistsSortBy, v => { artistsSortBy = v; renderTopLists(window.spotifyData.filtered); });
+    setupSortSelect('albums-sort-by', albumsSortBy, v => { albumsSortBy = v; renderTopLists(window.spotifyData.filtered); });
 }
 
 function setupTopNFor(tableId, onChange) {
@@ -202,18 +222,22 @@ function setupTopNFor(tableId, onChange) {
     card.querySelectorAll('.top-n-btn').forEach(btn => { const c = btn.cloneNode(true); btn.replaceWith(c); });
     card.querySelectorAll('.top-n-btn').forEach(btn => {
         btn.classList.toggle('active', Number.parseInt(btn.dataset.n, 10) === activeN);
+        btn.setAttribute('aria-pressed', String(Number.parseInt(btn.dataset.n, 10) === activeN));
         btn.addEventListener('click', () => {
-            card.querySelectorAll('.top-n-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
+            card.querySelectorAll('.top-n-btn').forEach(b => {
+                b.classList.toggle('active', b === btn);
+                b.setAttribute('aria-pressed', String(b === btn));
+            });
             onChange(parseInt(btn.dataset.n));
         });
     });
 }
 
-function setupSortSelect(selectId, onChange) {
+function setupSortSelect(selectId, value, onChange) {
     const sel = document.getElementById(selectId);
     if (!sel) return;
     const clone = sel.cloneNode(true);
+    clone.value = value;
     sel.replaceWith(clone);
     document.getElementById(selectId).addEventListener('change', e => onChange(e.target.value));
 }

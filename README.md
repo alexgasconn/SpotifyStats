@@ -293,14 +293,14 @@ Read from upload settings and injected into store config:
 
 ### What user sees
 
-- KPI card grid
-- quick-facts cards
-- timeline chart (daily/weekly/monthly/yearly)
-- top tracks/artists/albums tables with sortable metrics and top-N controls
+- Compact KPI card grid, with total plays first
+- Timeline chart (daily/weekly/monthly/yearly), defaulting to **plays**, with **plays / minutes / points** selection
+- Top tracks/artists/albums tables with sortable metrics and top-N controls; full titles wrap instead of being truncated, and comparison bars sit below titles
+- The same quick-facts cards, placed after the timeline and rankings
 
 ### Data used
 
-Filtered music events (`!isPodcast && trackName`).
+Current filtered history. KPIs and timeline plays/minutes include podcasts; rankings, quick facts, and timeline points use music events (`!isPodcast && trackName`).
 
 ### Transformations and algorithms
 
@@ -312,6 +312,8 @@ Filtered music events (`!isPodcast && trackName`).
 - timeline via `calculateAggregatedTimeline`
 - quick-facts custom computations (peak hour/day, one-hit ratio, weekend share)
 
+Timeline points sum the song Top list scores awarded within each displayed period. They use the existing weekly scoring, without championship bonuses; boundary weeks may be partial, so totals across different granularities need not match. Timeline helpers retain minutes as their API default for existing callers, while Overview explicitly starts with plays. Metric, period, and top-N choices survive dashboard filter changes; a new import resets metrics to plays and the timeline period to weekly.
+
 ### Insights delivered
 
 - broad scale and intensity of listening behavior
@@ -320,10 +322,12 @@ Filtered music events (`!isPodcast && trackName`).
 
 ### Interactive elements
 
-- timeline aggregation toggle
+- timeline metric selector and aggregation toggle
 - top-N buttons (10/25/50)
 - sort selectors per top list
 - row click opens detail modal
+
+Run the Overview and detail regression tests with `node --test tests/overview.test.mjs tests/detail.test.mjs tests/day-detail.test.mjs`.
 
 ## Trends
 

@@ -317,13 +317,23 @@
                     <div class="charts-grid">
                         <div class="chart-container full-width">
                             <h3>Listening Timeline</h3>
-                            <div class="time-agg-controls">
-                                <button class="time-agg-btn" data-unit="day">Daily</button>
-                                <button class="time-agg-btn active" data-unit="week">Weekly</button>
-                                <button class="time-agg-btn" data-unit="month">Monthly</button>
-                                <button class="time-agg-btn" data-unit="year">Yearly</button>
+                            <div class="overview-timeline-controls">
+                                <label for="timeline-metric">Show
+                                    <select id="timeline-metric" class="mini-select">
+                                        <option value="plays">Plays</option>
+                                        <option value="minutes">Minutes</option>
+                                        <option value="points">Points</option>
+                                    </select>
+                                </label>
+                                <div class="time-agg-controls" role="group" aria-label="Timeline period">
+                                    <button type="button" class="time-agg-btn" data-unit="day">Daily</button>
+                                    <button type="button" class="time-agg-btn active" data-unit="week">Weekly</button>
+                                    <button type="button" class="time-agg-btn" data-unit="month">Monthly</button>
+                                    <button type="button" class="time-agg-btn" data-unit="year">Yearly</button>
+                                </div>
                             </div>
-                            <div class="chart-wrapper"><canvas id="timeline-chart"></canvas></div>
+                            <p id="timeline-metric-note" class="overview-chart-note"></p>
+                            <div class="chart-wrapper"><canvas id="timeline-chart" role="img" aria-label="Filtered listening timeline"></canvas></div>
                         </div>
                         <div class="chart-container">
                             <h3>Top Tracks <span class="click-hint">click to explore</span></h3>
@@ -331,7 +341,7 @@
                                 <button class="top-n-btn active" data-n="10">Top 10</button>
                                 <button class="top-n-btn" data-n="25">Top 25</button>
                                 <button class="top-n-btn" data-n="50">Top 50</button>
-                                <select id="tracks-sort-by" class="mini-select">
+                                <select id="tracks-sort-by" class="mini-select" aria-label="Rank tracks by">
                                     <option value="plays">by Plays</option>
                                     <option value="minutes">by Minutes</option>
                                     <option value="points">by Points</option>
@@ -345,7 +355,7 @@
                                 <button class="top-n-btn active" data-n="10">Top 10</button>
                                 <button class="top-n-btn" data-n="25">Top 25</button>
                                 <button class="top-n-btn" data-n="50">Top 50</button>
-                                <select id="artists-sort-by" class="mini-select">
+                                <select id="artists-sort-by" class="mini-select" aria-label="Rank artists by">
                                     <option value="plays">by Plays</option>
                                     <option value="minutes">by Minutes</option>
                                     <option value="points">by Points</option>
@@ -359,7 +369,7 @@
                                 <button class="top-n-btn active" data-n="10">Top 10</button>
                                 <button class="top-n-btn" data-n="25">Top 25</button>
                                 <button class="top-n-btn" data-n="50">Top 50</button>
-                                <select id="albums-sort-by" class="mini-select">
+                                <select id="albums-sort-by" class="mini-select" aria-label="Rank albums by">
                                     <option value="plays">by Plays</option>
                                     <option value="minutes">by Minutes</option>
                                     <option value="points">by Points</option>
@@ -368,6 +378,7 @@
                             <div id="top-albums-table" class="top-items-table"></div>
                         </div>
                     </div>
+                    <section id="overview-fun-facts" class="overview-fun-facts" aria-label="Quick listening facts"></section>
                 </div>
 
                 <!-- TRENDS -->
