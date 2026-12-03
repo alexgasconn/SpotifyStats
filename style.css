@@ -3417,7 +3417,7 @@ header {
 
 .detail-charts-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
     gap: 1.5rem;
     margin-bottom: 2rem;
 }
@@ -3441,6 +3441,136 @@ header {
 .detail-chart-wrapper {
     position: relative;
     height: 240px;
+}
+
+.detail-context {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    line-height: 1.6;
+    margin-bottom: 1rem;
+}
+
+.detail-related-link {
+    background: none;
+    border: 0;
+    color: var(--green);
+    cursor: pointer;
+    padding: 0.5rem 0;
+    font: inherit;
+    text-decoration: underline;
+}
+
+.detail-evolution-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin: 1rem 0;
+}
+
+.detail-evolution-controls label {
+    display: flex;
+    flex: 1 1 140px;
+    flex-direction: column;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.detail-evolution-controls select {
+    width: 100%;
+    background: var(--dark);
+    color: var(--text);
+    border: 1px solid var(--gray-light);
+    border-radius: 6px;
+    padding: 0.65rem;
+}
+
+.detail-evolution-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.detail-evolution-summary small {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    margin-top: 0.5rem;
+    overflow-wrap: anywhere;
+}
+
+.detail-evolution>.detail-chart-card {
+    margin-bottom: 1rem;
+}
+
+.detail-habits,
+.detail-period-details {
+    margin: 1.5rem 0;
+}
+
+.detail-habits>summary,
+.detail-period-details>summary {
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0.75rem 0;
+}
+
+.detail-habits>summary span,
+.detail-period-details>summary span {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    font-weight: 400;
+    margin-top: 0.3rem;
+}
+
+.detail-period-table-wrap {
+    max-height: 360px;
+    overflow: auto;
+    border: 1px solid var(--gray);
+    border-radius: var(--radius);
+}
+
+.detail-period-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.detail-period-table caption {
+    text-align: left;
+    padding: 0.75rem;
+    color: var(--text-muted);
+}
+
+.detail-period-table th,
+.detail-period-table td {
+    padding: 0.65rem;
+    text-align: right;
+    border-bottom: 1px solid var(--gray);
+}
+
+.detail-period-table th:first-child {
+    text-align: left;
+}
+
+.detail-period-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--dark);
+    color: var(--text-muted);
+}
+
+.detail-period-table .detail-selected-metric,
+.detail-period-table .detail-rank-up {
+    color: var(--green);
+    font-weight: 700;
+}
+
+.detail-period-table .detail-rank-down {
+    color: #ff8c94;
 }
 
 .detail-forecast {

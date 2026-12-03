@@ -1941,6 +1941,60 @@ export function calculateDayDetail(dateKey, fullData) {
     };
 }
 
+export function calculateDetailEvolution(name, type, extra, fullData, granularity = 'month') {
+    const keys = { track: 'trackName', artist: 'artistName', album: 'albumName' };
+    if (!Object.hasOwn(keys, type)) throw new Error(`Unsupported detail type: ${type}`);
+    if (!['year', 'month', 'week'].includes(granularity)) throw new Error(`Unsupported detail period: ${granularity}`);
+
+    const matches = row => row.name === name.trim()
+        && (type === 'artist' || row.artistName === (extra || '').trim());
+    const summarize = rows => {
+        const row = rows.find(matches);
+        const result = { plays: 0, minutes: 0, points: 0, skipRate: '0.0', ranks: {}, shares: {} };
+        for (const metric of ['plays', 'minutes', 'points']) {
+            result[metric] = row?.[metric] || 0;
+            result.ranks[metric] = row ? 1 + rows.filter(other => other[metric] > row[metric]).length : null;
+            const total = rows.reduce((sum, other) => sum + other[metric], 0);
+            result.shares[metric] = total ? result[metric] / total * 100 : 0;
+        }
+        result.skipRate = row?.skipRate || '0.0';
+        return result;
+    };
+    const periodKey = ts => {
+        if (granularity === 'week') return getStartOfWeek(ts);
+        const date = formatLocalDate(new Date(ts));
+        return date.slice(0, granularity === 'year' ? 4 : 7);
+    };
+    const music = fullData.filter(entry => !entry.isPodcast && entry.trackName);
+    const buckets = new Map();
+    for (const entry of music) {
+        const key = periodKey(entry.ts);
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(entry);
+    }
+    const overall = summarize(calculateTopItems(music, keys[type], 'plays', Infinity));
+    const entityEntries = music.filter(entry => type === 'artist'
+        ? (entry.artistName || '').trim() === name.trim()
+        : (entry[keys[type]] || '').trim() === name.trim() && (entry.artistName || '').trim() === (extra || '').trim());
+    overall.activeDays = new Set(entityEntries.map(entry => formatLocalDate(new Date(entry.ts)))).size;
+    const periods = [];
+    const sortedKeys = [...buckets.keys()].sort();
+    if (!sortedKeys.length) return { overall, periods };
+
+    const first = sortedKeys[0].split('-').map(Number);
+    const cursor = new Date(first[0], (first[1] || 1) - 1, first[2] || 1);
+    const lastKey = sortedKeys[sortedKeys.length - 1];
+    while (periodKey(cursor) <= lastKey) {
+        const period = periodKey(cursor);
+        const rows = calculateTopItems(buckets.get(period) || [], keys[type], 'plays', Infinity);
+        periods.push({ period, ...summarize(rows) });
+        if (granularity === 'year') cursor.setFullYear(cursor.getFullYear() + 1);
+        else if (granularity === 'month') cursor.setMonth(cursor.getMonth() + 1);
+        else cursor.setDate(cursor.getDate() + 7);
+    }
+    return { overall, periods };
+}
+
 export function calculateTrackDetail(trackName, artistName, fullData) {
     const d = fullData.filter(e => e.trackName === trackName && e.artistName === artistName);
     if (!d.length) return null;

@@ -284,6 +284,12 @@ Requirements:
 - Caller must pass enough identity fields.
 - For track/album, extra usually carries artist disambiguator.
 
+Music panels also call `calculateDetailEvolution(name, type, extra, fullData, granularity)` from [js/store.js](js/store.js), where granularity is `year`, `month` (default), or `week`. It returns `{ overall, periods }`; each period contains its calendar key, plays, whole minutes, weekly points, skip rate, and per-metric `ranks` and percentage `shares`. The overall record additionally contains `activeDays`.
+
+The series spans the imported music history, including empty calendar periods. Inactive entities have zero metrics and `null` ranks, never an artificial last-place rank. Equal metric values share competition ranks. Rankings and points reuse `calculateTopItems` against the entire period's music, with the same artist-qualified song/album identities, configured weighting, and partial-week boundary behavior. Weekly year filtering uses the local Monday's year. No F1 championship bonuses are added.
+
+The panel caches the three granularities only for the current entity/opening. Metric and year changes reuse those results; reopening reads current data/settings. Destroy charts before replacing the panel DOM, and invalidate pending animation frames when closing or switching entities.
+
 ---
 
 ## 10) Adding a new metric safely

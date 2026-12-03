@@ -157,6 +157,23 @@ flowchart LR
 - Most tabs recompute against filtered dataset
 - Detail modal opens from clickable rows/cards and computes against full dataset for context richness
 
+### Entity detail and evolution
+
+Song, artist, and album side panels organize the existing totals, first/last listens, listening habits, related tracks/albums, recent plays, and optional forecasts into separate sections. Songs and albums also link directly to their artist.
+
+The **Listening evolution** section provides:
+
+- **Plays / Minutes / Points** and **Year / Month / Week** controls, plus a year filter.
+- Volume and library-position charts, including silent periods (zero volume and no rank).
+- All-time position and library share, best period position, peak volume, Top 10/#1 period counts, and active listening days.
+- An expandable, latest-first period table with positions, changes from the preceding period, all three metrics, selected-metric share, and skip rate.
+
+Ranks compare against all music entities of the same type in the imported history, not dashboard filters. Equal metric values share a competition rank (1, 1, 3); minutes use the same whole-minute rounding as Top lists. Same-named songs/albums remain separated by artist. Weeks start on local-calendar Mondays, and the year filter for weekly views uses the Monday's year.
+
+Points reuse **Top lists** weekly scoring and the configured minutes/plays weight, without championship fastest-lap bonuses. Each period is scored independently, so weeks crossing month/year boundaries may be partial; summing monthly points need not equal annual or all-time points. First/last history periods may also be incomplete. Summary records follow the selected range, while explicitly labeled all-time cards always use the full history. Podcasts retain their existing detail analytics.
+
+Run the detail regression tests with `node --test tests/detail.test.mjs tests/day-detail.test.mjs`.
+
 ### API/auth/rate limit/caching/pagination
 
 - External API calls: none for analytics core
