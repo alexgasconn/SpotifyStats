@@ -124,6 +124,33 @@ test('empty and podcast-only histories have no music evolution; invalid options 
     assert.throws(() => store.calculateDetailEvolution('A', 'artist', '', [], 'day'), /Unsupported detail period/);
 });
 
+test('header positions compare full music rankings and use the latest imported year with competition ties', () => {
+    const data = [
+        ...Array.from({ length: 4 }, () => entry('2024-12-01', 'B')),
+        entry('2024-12-02', 'D'),
+        entry('2025-01-01', 'A'), entry('2025-01-02', 'A'),
+        entry('2025-01-01', 'C'), entry('2025-01-02', 'C'),
+        entry('2025-01-03', 'B')
+    ];
+    for (const type of ['track', 'artist', 'album']) {
+        const name = type === 'track' ? 'Shared' : type === 'album' ? 'Album' : 'A';
+        for (const period of ['month', 'year', 'week']) {
+            const result = store.calculateDetailEvolution(name, type, 'A', data, period);
+            assert.equal(result.overall.ranks.plays, 2);
+            assert.equal(result.latestYear.year, '2025');
+            assert.equal(result.latestYear.ranks.plays, 1);
+        }
+        const oldName = type === 'artist' ? 'D' : name;
+        const old = store.calculateDetailEvolution(oldName, type, 'D', data);
+        assert.equal(old.latestYear.ranks.plays, null);
+        const newerPodcast = store.calculateDetailEvolution(name, type, 'A', [
+            ...data, entry('2026-01-01', 'A', 100, { isPodcast: true })
+        ]);
+        assert.equal(newerPodcast.latestYear.year, '2026');
+        assert.equal(newerPodcast.latestYear.ranks.plays, null);
+    }
+});
+
 const source = readFileSync(new URL('../js/detail.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export /gm, '')
     .replaceAll('import.meta.url', JSON.stringify(new URL('../js/detail.js', import.meta.url).href));
@@ -164,12 +191,17 @@ test('panel controls update volume, rank, records and table for every metric and
     ];
     for (const type of ['track', 'artist', 'album']) {
         const app = panel(data, type);
+        const header = app.get('detail-ranking-tags').innerHTML;
+        assert.match(header, /All time · #1/);
+        assert.match(header, /2025 · #2/);
+        assert.match(header, /By plays/);
         const original = app.chart('detail-volume-chart');
         for (const metric of ['minutes', 'points', 'plays']) {
             app.change('detail-metric', metric);
             assert.equal(app.chart('detail-volume-chart').config.data.datasets[0].label.toLowerCase(), metric);
             assert.match(app.get('detail-evolution-summary').innerHTML, /All-time rank/);
             assert.match(app.get('detail-period-caption').textContent.toLowerCase(), new RegExp(metric));
+            assert.equal(app.get('detail-ranking-tags').innerHTML, header);
         }
         assert.equal(original.destroyed, true);
         assert.deepEqual(app.calculations, ['month']);
@@ -178,6 +210,7 @@ test('panel controls update volume, rank, records and table for every metric and
         assert.equal(rankChart.data.datasets[0].spanGaps, false);
         assert.deepEqual(Array.from(rankChart.data.datasets[0].data), [1, 1, null, null]);
         app.change('detail-year', '2025');
+        assert.equal(app.get('detail-ranking-tags').innerHTML, header);
         assert.deepEqual(Array.from(app.chart('detail-volume-chart').config.data.labels), ['01/2025', '02/2025', '03/2025']);
         assert.match(app.get('detail-period-rows').innerHTML, /<td[^>]*>=<\/td>/);
         assert.ok(app.get('detail-period-rows').innerHTML.indexOf('03/2025') < app.get('detail-period-rows').innerHTML.indexOf('01/2025'));
@@ -200,6 +233,8 @@ test('panel keeps existing detail content and groups habits and forecasting afte
         store.calculateAlbumDetail('Album', 'A', data)
     ]) {
         const html = app.html(stats);
+        assert.match(html, /id="detail-ranking-tags"/);
+        assert.ok(html.indexOf('detail-ranking-tags') < html.indexOf('Listening evolution'));
         assert.match(html, /Listening evolution/);
         assert.match(html, /Listening habits/);
         assert.match(html, /First played/);
@@ -209,6 +244,13 @@ test('panel keeps existing detail content and groups habits and forecasting afte
     }
     const podcast = app.html(store.calculatePodcastDetail('Show', [entry('2025-01-01', 'A', 20, { isPodcast: true, episodeShowName: 'Show' })]));
     assert.doesNotMatch(podcast, /detail-metric/);
+    assert.doesNotMatch(podcast, /detail-ranking-tags/);
     assert.match(podcast, /detail-timeline-chart/);
     assert.match(podcast, /Top Episodes/);
+});
+
+test('header annual badge explicitly marks an entity absent from the latest imported year as unranked', () => {
+    const app = panel([entry('2024-01-01', 'A'), entry('2025-01-01', 'B')], 'artist');
+    assert.match(app.get('detail-ranking-tags').innerHTML, /2025 · Unranked/);
+    assert.doesNotMatch(app.get('detail-ranking-tags').innerHTML, /#0|#null/);
 });

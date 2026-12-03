@@ -2114,7 +2114,8 @@ export function calculateDetailEvolution(name, type, extra, fullData, granularit
     overall.activeDays = new Set(entityEntries.map(entry => formatLocalDate(new Date(entry.ts)))).size;
     const periods = [];
     const sortedKeys = [...buckets.keys()].sort();
-    if (!sortedKeys.length) return { overall, periods };
+    const year = getLatestListeningDate(fullData)?.slice(0, 4) || null;
+    if (!sortedKeys.length) return { overall, periods, latestYear: { year, ranks: { ...overall.ranks } } };
 
     const first = sortedKeys[0].split('-').map(Number);
     const cursor = new Date(first[0], (first[1] || 1) - 1, first[2] || 1);
@@ -2127,7 +2128,9 @@ export function calculateDetailEvolution(name, type, extra, fullData, granularit
         else if (granularity === 'month') cursor.setMonth(cursor.getMonth() + 1);
         else cursor.setDate(cursor.getDate() + 7);
     }
-    return { overall, periods };
+    const annual = granularity === 'year' ? periods.find(row => row.period === year)
+        : summarize(calculateTopItems(music.filter(entry => String(entry.year) === year), keys[type], 'plays', Infinity));
+    return { overall, periods, latestYear: { year, ranks: annual?.ranks || { plays: null, minutes: null, points: null } } };
 }
 
 export function calculateTrackDetail(trackName, artistName, fullData) {

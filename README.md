@@ -161,6 +161,8 @@ flowchart LR
 
 Song, artist, and album side panels organize the existing totals, first/last listens, listening habits, related tracks/albums, recent plays, and optional forecasts into separate sections. Songs and albums also link directly to their artist.
 
+Header tags show **all-time** and **latest imported year** positions by **plays**, independently of dashboard and evolution filters. The annual tag names the year explicitly (the last year with any imported data, not today's year); `Unranked` means the entity has no music plays that year. Tags remain ranked by plays when the evolution metric changes.
+
 The **Listening evolution** section provides:
 
 - **Plays / Minutes / Points** and **Year / Month / Week** controls, plus a year filter.

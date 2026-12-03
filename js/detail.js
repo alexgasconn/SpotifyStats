@@ -197,6 +197,7 @@ function buildDetailHTML(s) {
                 <div class="detail-type-badge">${s.type.toUpperCase()}</div>
                 <div class="detail-name">${esc(s.name)}</div>
                 <div class="detail-sub">${esc(s.subtitle)}</div>
+                ${s.type !== 'podcast' ? '<div id="detail-ranking-tags" class="detail-ranking-tags" aria-label="Library positions by plays"></div>' : ''}
                 ${s.type === 'track' || s.type === 'album' ? `<button type="button" class="detail-related-link" data-type="artist" data-name="${escAttr(s.subtitle)}">Explore artist</button>` : ''}
             </div>
         </div>
@@ -259,7 +260,12 @@ function setupDetailEvolution(stats, fullData) {
         if (!cache.has(granularity)) {
             cache.set(granularity, store.calculateDetailEvolution(stats.name, stats.type, stats.subtitle, fullData, granularity));
         }
-        const { overall, periods } = cache.get(granularity);
+        const { overall, periods, latestYear } = cache.get(granularity);
+        const badgeRank = rank => rank === null ? 'Unranked' : `#${rank}`;
+        document.getElementById('detail-ranking-tags').innerHTML =
+            `<span class="detail-rank-tag" title="All imported music, ranked by plays">All time · ${badgeRank(overall.ranks.plays)}</span>`
+            + (latestYear.year ? `<span class="detail-rank-tag" title="Latest imported year, ranked by plays; no rank means no music plays in that year">${latestYear.year} · ${badgeRank(latestYear.ranks.plays)}</span>` : '')
+            + '<span class="detail-context">By plays</span>';
         const years = [...new Set(periods.map(row => row.period.slice(0, 4)))];
         const selectedYear = yearSelect.value;
         yearSelect.innerHTML = '<option value="all">All years</option>' + years.map(year => `<option value="${year}">${year}</option>`).join('');

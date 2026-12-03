@@ -3763,6 +3763,23 @@ details.deepdive-section {
     color: var(--text-muted);
 }
 
+.detail-ranking-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.65rem;
+}
+
+.detail-rank-tag {
+    border: 1px solid var(--green);
+    border-radius: 999px;
+    padding: 0.25rem 0.6rem;
+    color: var(--green);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
 .detail-hero-kpis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
