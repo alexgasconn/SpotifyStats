@@ -15,6 +15,11 @@ let artistsSortBy = 'plays';
 let albumsSortBy = 'plays';
 let configuredTopN = null;
 let configuredData = null;
+let recentPeriod = 'month';
+let rankingMode = 'accumulated';
+let rankingYear = 'all';
+let rankingEntity = 'artistName';
+let rankingMetric = 'plays';
 
 export function renderOverview() {
     const nextTopN = store.getConfig().topN;
@@ -25,6 +30,11 @@ export function renderOverview() {
         tracksSortBy = 'plays';
         artistsSortBy = 'plays';
         albumsSortBy = 'plays';
+        recentPeriod = 'month';
+        rankingMode = 'accumulated';
+        rankingYear = 'all';
+        rankingEntity = 'artistName';
+        rankingMetric = 'plays';
     }
     if (configuredTopN !== nextTopN || configuredData !== fullData) {
         topTracksN = nextTopN;
@@ -35,11 +45,75 @@ export function renderOverview() {
     }
     const data = window.spotifyData.filtered;
     renderKPIs(data);
+    renderRecentListening(data);
     renderFunFacts(data);
     renderTopLists(data);
     updateTimelineChart();
     setupTimelineControls();
     setupTopNControls();
+}
+
+function bindOverviewDetails(root) {
+    root.querySelectorAll('[data-detail-type]').forEach(button => button.addEventListener('click', () => {
+        openDetail(button.dataset.detailName, button.dataset.detailType, button.dataset.detailExtra || '', window.spotifyData.full);
+    }));
+}
+
+function renderRecentListening(data) {
+    const section = document.getElementById('overview-recent');
+    if (!section) return;
+    const insights = store.calculateRecentListeningInsights(data, recentPeriod);
+    section.hidden = !insights;
+    if (!insights) return;
+    const cards = document.getElementById('overview-recent-cards');
+    const card = (label, entity, type, description, emptyTitle) => {
+        const attrs = entity ? `type="button" data-detail-type="${type}" data-detail-name="${escAttr(entity.name)}" data-detail-extra="${escAttr(entity.artistName || '')}"` : '';
+        const tag = entity ? 'button' : 'div';
+        return `<${tag} class="overview-recent-card" ${attrs}><span>${label}</span><strong>${esc(entity?.name || emptyTitle)}</strong><small>${description}</small></${tag}>`;
+    };
+    cards.innerHTML = card('On the rise', insights.rising, 'artist',
+        insights.rising ? `+${insights.rising.gain.toFixed(1)} percentage points of music plays vs previous ${recentPeriod}`
+            : insights.baselineAvailable ? 'No artist gained listening share.' : 'No listening in the preceding calendar period.',
+        insights.baselineAvailable ? 'No increase' : 'No previous period data')
+        + card('Your obsession', insights.obsession, 'track', insights.obsession ? `${insights.obsession.share.toFixed(1)}% of music plays in this ${recentPeriod} · ${insights.obsession.plays.toLocaleString()} plays · ${esc(insights.obsession.artistName)}` : '', 'No song data')
+        + card('Leader change', insights.leader, 'artist', insights.tiedLeaders ? 'Several artists share first place; no unique leader.'
+            : !insights.baselineAvailable ? 'No previous period data to establish a change.'
+                : insights.leaderChanged ? `New #1 by plays. Previously: ${esc(insights.previousLeaders.join(', '))}` : 'Still #1 by plays; no leader change.',
+        insights.tiedLeaders ? 'Tied at #1' : 'No artist data');
+    bindOverviewDetails(cards);
+    document.getElementById('overview-recent-note').textContent = `By music plays, within dashboard filters. Latest data: ${formatDate(insights.asOf)}. Current ${recentPeriod}: ${formatDate(insights.start)} through that date; compared with the preceding calendar ${recentPeriod} starting ${formatDate(insights.previousStart)}. Period lengths may differ.`;
+    const details = document.getElementById('overview-ranking-changes');
+    const yearSelect = document.getElementById('overview-ranking-year');
+    const years = [...new Set(data.filter(row => !row.isPodcast && row.trackName).map(row => row.year))].sort((a, b) => b - a);
+    yearSelect.innerHTML = '<option value="all">All time</option>' + years.map(year => `<option value="${year}">${year} annual</option>`).join('');
+    if (rankingYear !== 'all' && !years.includes(Number(rankingYear))) rankingYear = 'all';
+    const renderChanges = () => {
+        if (!details.open) return;
+        const result = store.calculateRankingMovement(data, rankingEntity, rankingMetric, {
+            period: recentPeriod, mode: rankingMode, year: rankingYear === 'all' ? null : Number(rankingYear)
+        });
+        const note = rankingMode === 'accumulated'
+            ? `Accumulated ${rankingYear === 'all' ? 'all-time' : rankingYear} ranking at ${formatDate(result.asOf)} vs the snapshot before ${formatDate(result.start)}.`
+            : `Calendar ${recentPeriod} starting ${formatDate(result.start)} through ${formatDate(result.asOf)} vs the preceding ${recentPeriod} starting ${formatDate(result.previousStart)}. Year selection sets the snapshot date; comparisons can cross year boundaries.`;
+        document.getElementById('overview-ranking-note').textContent = `${note} Equal values share a rank. New = absent from the previous ranking; n/a = no baseline. ${rankingMetric === 'points' ? 'Top list points are recalculated within each snapshot; boundary weeks may be partial.' : ''}`;
+        document.getElementById('overview-ranking-caption').textContent = `Top 10 by ${rankingMetric} · ${rankingMode === 'accumulated' ? 'Accumulated' : 'Period comparison'}`;
+        const type = { artistName: 'artist', trackName: 'track', albumName: 'album' }[rankingEntity];
+        const rows = document.getElementById('overview-ranking-rows');
+        rows.innerHTML = result.items.length ? result.items.map(item => {
+            const change = item.movement === 'new' ? 'New' : item.movement === 'no-baseline' ? 'n/a' : item.change > 0 ? `+${item.change}` : item.change < 0 ? String(item.change) : '=';
+            return `<tr><td>#${item.rank}</td><td class="${item.change > 0 ? 'ranking-up' : item.change < 0 ? 'ranking-down' : ''}">${change}</td><th scope="row"><button type="button" class="overview-detail-link" data-detail-type="${type}" data-detail-name="${escAttr(item.name)}" data-detail-extra="${escAttr(item.artistName || '')}">${esc(item.name)}${type === 'artist' ? '' : `<small>${esc(item.artistName)}</small>`}</button></th><td>${item.previousRank === null ? '-' : `#${item.previousRank}`}</td><td>${item[rankingMetric].toLocaleString()}</td></tr>`;
+        }).join('') : '<tr><td colspan="5">No ranked items in this snapshot.</td></tr>';
+        bindOverviewDetails(rows);
+    };
+    setupSortSelect('overview-recent-period', recentPeriod, value => { recentPeriod = value; renderRecentListening(data); });
+    for (const [id, value, update] of [
+        ['overview-ranking-mode', rankingMode, value => { rankingMode = value; }],
+        ['overview-ranking-year', rankingYear, value => { rankingYear = value; }],
+        ['overview-ranking-entity', rankingEntity, value => { rankingEntity = value; }],
+        ['overview-ranking-metric', rankingMetric, value => { rankingMetric = value; }]
+    ]) setupSortSelect(id, value, next => { update(next); renderChanges(); });
+    details.ontoggle = renderChanges;
+    renderChanges();
 }
 
 function renderKPIs(data) {

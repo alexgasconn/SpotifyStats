@@ -1,4 +1,4 @@
-// js/tabs/compare.js — Compare tab (artist vs artist)
+// js/tabs/compare.js — Compare listening entities and years
 
 import * as store from '../store.js';
 import * as charts from '../charts.js';
@@ -9,15 +9,107 @@ let compareArtistB = '';
 let compareRaceMetric = 'minutes';
 let compareStrictMode = false;
 let compareWeights = {};
+let compareType = 'artist';
+const entitySelections = new Map();
 const compareOpenSections = new Set();
 const compareChartIds = ['compare-race-chart', 'compare-monthly-chart', 'compare-hour-chart', 'compare-weekday-chart', 'compare-daypart-chart'];
+
+function comparisonTypeHTML() {
+    return `<div class="compare-header"><div class="compare-control"><label for="compare-type">Compare</label><select id="compare-type">${[['artist', 'Artists'], ['track', 'Songs'], ['album', 'Albums'], ['year', 'Years']].map(([value, label]) => `<option value="${value}" ${compareType === value ? 'selected' : ''}>${label}</option>`).join('')}</select></div></div>`;
+}
+
+function bindComparisonType(container) {
+    container.querySelector('#compare-type')?.addEventListener('change', event => {
+        compareType = event.target.value;
+        renderCompareTab();
+    });
+}
+
+function comparisonMetricHTML(metrics) {
+    return metrics.map(({ label, a, b, unit = '', note }) => {
+        const total = a + b;
+        const shareA = total ? a / total * 100 : 0;
+        const shareB = total ? 100 - shareA : 0;
+        return `<div class="compare-metric-row">
+            <div class="compare-metric-heading"><span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ''}</div>
+            <div class="compare-metric-values"><strong>${a.toLocaleString()}${unit}</strong><strong>${b.toLocaleString()}${unit}</strong></div>
+            <div class="compare-metric-bar" aria-hidden="true"><span class="compare-metric-a" style="width:${shareA}%"></span><span class="compare-metric-b" style="width:${shareB}%"></span></div>
+        </div>`;
+    }).join('');
+}
+
+function renderEntityComparison(container) {
+    const data = compareType === 'year' ? window.spotifyData.full : window.spotifyData.filtered;
+    const entities = store.getComparisonOptions(data, compareType);
+    const typeLabel = { track: 'Song', album: 'Album', year: 'Year' }[compareType];
+    if (entities.length < 2) {
+        container.innerHTML = `${comparisonTypeHTML()}<p class="compare-note">Need at least two ${typeLabel.toLowerCase()}s ${compareType === 'year' ? 'in the imported music history' : 'within the current filters'}.</p>`;
+        bindComparisonType(container);
+        return;
+    }
+    if (!entitySelections.has(compareType)) entitySelections.set(compareType, { a: '', b: '', metric: 'plays' });
+    const selection = entitySelections.get(compareType);
+    if (!entities.some(entity => entity.key === selection.a)) selection.a = entities[0].key;
+    if (!entities.some(entity => entity.key === selection.b) || selection.a === selection.b) selection.b = entities.find(entity => entity.key !== selection.a).key;
+    const cmp = store.calculateEntityComparison(data, compareType, selection.a, selection.b);
+    const optionHTML = entities.map(entity => `<option value="${esc(entity.key)}">${esc(entity.label)}</option>`).join('');
+    const A = cmp.summaryA, B = cmp.summaryB;
+    const metrics = comparisonMetricHTML([
+        { label: 'Plays', a: A.totalPlays, b: B.totalPlays },
+        { label: 'Listening time', a: A.totalMinutes, b: B.totalMinutes, unit: ' min' },
+        { label: 'Active days', a: A.activeDays, b: B.activeDays },
+        { label: 'Skip rate', a: Number(A.skipRate), b: Number(B.skipRate), unit: '%', note: 'Lower is better' },
+        { label: 'Unique tracks', a: A.uniqueTracks, b: B.uniqueTracks },
+        { label: 'Minutes / active day', a: A.avgPerDay, b: B.avgPerDay }
+    ]);
+    container.innerHTML = `${comparisonTypeHTML()}
+        <div class="compare-header"><div class="compare-selectors">
+            <div class="compare-control"><label for="compare-entity-a">${typeLabel} A</label><select id="compare-entity-a">${optionHTML}</select></div>
+            <div class="compare-control"><label for="compare-entity-b">${typeLabel} B</label><select id="compare-entity-b">${optionHTML}</select></div>
+            <button type="button" id="compare-entity-swap" class="secondary-btn">Swap</button>
+        </div></div>
+        <section class="compare-overview">
+            <div class="compare-section-heading"><h2>At a glance</h2><p>${compareType === 'year' ? 'Full imported music history: all dashboard filters are ignored. Years align January to December; totals reflect available data, not matched durations.' : 'Music within your current dashboard filters. Songs and albums are distinguished by artist.'} Bar widths compare the two values.</p></div>
+            <div class="compare-artist-key"><strong class="compare-key-a">${esc(cmp.a.label)}</strong><span>VS</span><strong class="compare-key-b">${esc(cmp.b.label)}</strong></div>
+            <div class="compare-metrics">${metrics}</div>
+            <p class="compare-note">Available listening: ${esc(cmp.a.label)} ${formatDate(A.firstDate)} - ${formatDate(A.lastDate)}; ${esc(cmp.b.label)} ${formatDate(B.firstDate)} - ${formatDate(B.lastDate)}. ${cmp.sharedTracks} shared songs (artist-qualified).</p>
+        </section>
+        <section class="chart-container compare-race">
+            <div class="compare-chart-heading"><h3>Listening evolution</h3><div class="compare-control"><label for="compare-entity-metric">Show</label><select id="compare-entity-metric"><option value="plays">Plays</option><option value="minutes">Minutes</option></select></div></div>
+            <p class="compare-note">Cumulative totals at each month end, including months without listening.</p>
+            <div class="chart-wrapper"><canvas id="compare-race-chart" role="img" aria-label="Cumulative listening comparison"></canvas></div>
+        </section>
+        <section class="chart-container"><h3>Monthly listening</h3><div class="chart-wrapper"><canvas id="compare-monthly-chart" role="img" aria-label="Monthly listening comparison"></canvas></div></section>`;
+    bindComparisonType(container);
+    for (const [id, side] of [['compare-entity-a', 'a'], ['compare-entity-b', 'b']]) {
+        const select = container.querySelector(`#${id}`);
+        select.value = selection[side];
+        select.addEventListener('change', event => {
+            selection[side] = event.target.value;
+            const other = side === 'a' ? 'b' : 'a';
+            if (selection.a === selection.b) selection[other] = entities.find(entity => entity.key !== selection[side]).key;
+            renderCompareTab();
+        });
+    }
+    const metric = container.querySelector('#compare-entity-metric');
+    metric.value = selection.metric;
+    metric.addEventListener('change', event => { selection.metric = event.target.value; renderCompareTab(); });
+    container.querySelector('#compare-entity-swap').addEventListener('click', () => {
+        [selection.a, selection.b] = [selection.b, selection.a];
+        renderCompareTab();
+    });
+    const label = selection.metric === 'plays' ? 'Plays' : 'Minutes';
+    charts.renderCompareRaceChart('compare-race-chart', cmp.labels, cmp.seriesA[selection.metric].cumulative, cmp.seriesB[selection.metric].cumulative, cmp.a.label, cmp.b.label, `Cumulative ${label}`);
+    charts.renderCompareGroupedBar('compare-monthly-chart', cmp.labels, cmp.seriesA[selection.metric].monthly, cmp.seriesB[selection.metric].monthly, cmp.a.label, cmp.b.label, label);
+}
 
 export function renderCompareTab() {
     const container = document.getElementById('compare-content');
     if (!container) return;
     charts.destroyCharts(compareChartIds);
+    if (compareType !== 'artist') { renderEntityComparison(container); return; }
     const data = (window.spotifyData?.filtered || []).filter(d => !d.isPodcast && d.trackName);
-    if (!data.length) { container.innerHTML = '<p style="color:var(--text-muted);padding:1rem">No music data available.</p>'; return; }
+    if (!data.length) { container.innerHTML = `${comparisonTypeHTML()}<p class="compare-note">No music data available.</p>`; bindComparisonType(container); return; }
 
     const artistCounts = {};
     data.forEach(d => { if (d.artistName) artistCounts[d.artistName] = (artistCounts[d.artistName] || 0) + 1; });
@@ -25,7 +117,7 @@ export function renderCompareTab() {
 
     if (!compareArtistA || !artists.includes(compareArtistA)) compareArtistA = artists[0] || '';
     if (!compareArtistB || !artists.includes(compareArtistB) || compareArtistB === compareArtistA) compareArtistB = artists.find(a => a !== compareArtistA) || artists[0] || '';
-    if (!compareArtistA || !compareArtistB || compareArtistA === compareArtistB) { container.innerHTML = '<p style="color:var(--text-muted);padding:1rem">Need at least two artists.</p>'; return; }
+    if (!compareArtistA || !compareArtistB || compareArtistA === compareArtistB) { container.innerHTML = `${comparisonTypeHTML()}<p class="compare-note">Need at least two artists.</p>`; bindComparisonType(container); return; }
 
     const cmp = store.calculateArtistComparison(data, compareArtistA, compareArtistB, { strictWinnerMode: compareStrictMode, weights: compareWeights });
     if (!cmp) { container.innerHTML = '<p style="color:var(--text-muted);padding:1rem">Comparison could not be generated.</p>'; return; }
@@ -95,20 +187,12 @@ export function renderCompareTab() {
         { label: 'Unique tracks', a: cmp.summaryA.uniqueTracks, b: cmp.summaryB.uniqueTracks, unit: '' },
         { label: 'Weekly wins', a: cmp.duel.winsA, b: cmp.duel.winsB, unit: '', note: 'By listening minutes' }
     ];
-    const metricRows = keyMetrics.map(({ label, a, b, unit, note }) => {
-        const total = a + b;
-        const shareA = total ? (a / total) * 100 : 0;
-        const shareB = total ? 100 - shareA : 0;
-        return `<div class="compare-metric-row">
-            <div class="compare-metric-heading"><span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ''}</div>
-            <div class="compare-metric-values"><strong>${a.toLocaleString()}${unit}</strong><strong>${b.toLocaleString()}${unit}</strong></div>
-            <div class="compare-metric-bar" aria-hidden="true"><span class="compare-metric-a" style="width:${shareA}%"></span><span class="compare-metric-b" style="width:${shareB}%"></span></div>
-        </div>`;
-    }).join('');
+    const metricRows = comparisonMetricHTML(keyMetrics);
     const section = (id, title, description, body) => `<details class="compare-details" id="${id}" ${compareOpenSections.has(id) ? 'open' : ''}>
         <summary><span><strong>${title}</strong><small>${description}</small></span></summary><div class="compare-details-body">${body}</div></details>`;
 
     container.innerHTML = `
+        ${comparisonTypeHTML()}
         <div class="compare-header">
             <div class="compare-selectors">
                 <div class="compare-control"><label for="compare-artist-a">Artist A</label><select id="compare-artist-a">${optionHtml}</select></div>
@@ -144,6 +228,7 @@ export function renderCompareTab() {
         ${section('compare-more', 'More details', 'Listening dates, matching album names and platforms.', overlapSection)}
         </div>`;
 
+    bindComparisonType(container);
     const selA = container.querySelector('#compare-artist-a');
     const selB = container.querySelector('#compare-artist-b');
     if (selA) selA.value = compareArtistA;

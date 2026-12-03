@@ -152,6 +152,8 @@ Top items supports scoring by plays, minutes, and F1 points.
 ### 5.3 Temporal analytics
 
 - calculateAggregatedTimeline(data, unit, metric = 'minutes')
+- calculateRecentListeningInsights(data, period = 'month'): latest calendar-period artist share gains, top song share, and untied artist leader changes; missing preceding periods have no baseline.
+- calculateRankingMovement(data, key, metric, options): full-library competition ranks before/after a calendar cutoff, default accumulated mode, optional period mode and annual snapshot. Only truncate to Top 10 after computing current and previous full rankings.
 - calculateSkipRateTrend(data, unit)
 - calculateTemporalDistribution(data, groupBy)
 - calculateSeasonDistribution(data)
@@ -179,6 +181,8 @@ Top items supports scoring by plays, minutes, and F1 points.
 
 - calculateF1Championship(data, mode, selectedYear, topN)
 - calculateArtistComparison(data, artistA, artistB, options)
+- getComparisonOptions(data, type): all available artists, artist-qualified tracks/albums, or years; song/album keys are JSON-encoded name/artist pairs.
+- calculateEntityComparison(data, type, keyA, keyB): summary KPIs plus continuous monthly and cumulative plays/minutes. Year labels align January-December without rewriting timestamps; original dates, leap days, and artist-qualified song overlap are preserved. The Compare UI passes full history for years and filtered history for other modes.
 
 ### 5.7 Viewer analytics
 

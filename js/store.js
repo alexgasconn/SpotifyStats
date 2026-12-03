@@ -425,6 +425,89 @@ export function calculateTopItems(data, key, metric = 'plays', topN = 10) {
 //  TEMPORAL DISTRIBUTIONS
 // ─────────────────────────────────────────────
 
+function listeningPeriodStart(ts, unit) {
+    if (!['week', 'month', 'year'].includes(unit)) throw new Error(`Unsupported listening period: ${unit}`);
+    if (unit === 'week') return new Date(`${getStartOfWeek(ts)}T00:00:00`);
+    const date = new Date(ts);
+    date.setHours(0, 0, 0, 0);
+    date.setDate(1);
+    if (unit === 'year') date.setMonth(0);
+    return date;
+}
+
+function shiftListeningPeriod(start, unit, amount) {
+    const date = new Date(start);
+    if (unit === 'week') date.setDate(date.getDate() + 7 * amount);
+    else if (unit === 'month') date.setMonth(date.getMonth() + amount);
+    else date.setFullYear(date.getFullYear() + amount);
+    return date;
+}
+
+function rankedMusicItems(data, key, metric) {
+    let rank = 0;
+    let previousValue;
+    return calculateTopItems(data, key, metric, Infinity).map((item, index) => {
+        if (index === 0 || item[metric] !== previousValue) rank = index + 1;
+        previousValue = item[metric];
+        return { ...item, rank, key: JSON.stringify(key === 'artistName' ? [item.name] : [item.name, item.artistName]) };
+    });
+}
+
+export function calculateRankingMovement(data, key = 'artistName', metric = 'plays', options = {}) {
+    const { period = 'month', mode = 'accumulated', year = null, topN = 10 } = options;
+    if (!['trackName', 'artistName', 'albumName'].includes(key)) throw new Error(`Unsupported ranking entity: ${key}`);
+    if (!['plays', 'minutes', 'points'].includes(metric)) throw new Error(`Unsupported ranking metric: ${metric}`);
+    if (!['accumulated', 'period'].includes(mode)) throw new Error(`Unsupported ranking mode: ${mode}`);
+    const music = data.filter(row => !row.isPodcast && row.trackName);
+    const snapshotRows = year === null ? music : music.filter(row => row.year === Number(year));
+    if (!snapshotRows.length) return null;
+    const asOf = snapshotRows.reduce((last, row) => row.ts > last ? row.ts : last, snapshotRows[0].ts);
+    const start = listeningPeriodStart(asOf, period);
+    const previousStart = shiftListeningPeriod(start, period, -1);
+    const annualStart = year === null ? null : new Date(Number(year), 0, 1);
+    const currentRows = music.filter(row => row.ts <= asOf && (mode === 'period' ? row.ts >= start : !annualStart || row.ts >= annualStart));
+    const previousRows = music.filter(row => row.ts < start && (mode === 'period' ? row.ts >= previousStart : !annualStart || row.ts >= annualStart));
+    const previous = new Map(rankedMusicItems(previousRows, key, metric).map(row => [row.key, row]));
+    const items = rankedMusicItems(currentRows, key, metric).slice(0, topN).map(item => {
+        const old = previous.get(item.key);
+        return { ...item, previousRank: old?.rank ?? null, change: old ? old.rank - item.rank : null, movement: old ? 'ranked' : previous.size ? 'new' : 'no-baseline' };
+    });
+    return {
+        items, asOf: formatLocalDate(new Date(asOf)), start: formatLocalDate(start),
+        previousStart: formatLocalDate(previousStart), baselineAvailable: previous.size > 0,
+        period, mode, year
+    };
+}
+
+export function calculateRecentListeningInsights(data, period = 'month') {
+    const music = data.filter(row => !row.isPodcast && row.trackName);
+    if (!music.length) return null;
+    const asOf = music.reduce((last, row) => row.ts > last ? row.ts : last, music[0].ts);
+    const start = listeningPeriodStart(asOf, period);
+    const previousStart = shiftListeningPeriod(start, period, -1);
+    const currentRows = music.filter(row => row.ts >= start && row.ts <= asOf);
+    const previousRows = music.filter(row => row.ts >= previousStart && row.ts < start);
+    const current = rankedMusicItems(currentRows, 'artistName', 'plays');
+    const previous = rankedMusicItems(previousRows, 'artistName', 'plays');
+    const previousByKey = new Map(previous.map(row => [row.key, row]));
+    const risers = current.map(row => ({
+        ...row, share: row.plays / currentRows.length * 100,
+        previousShare: previousRows.length ? (previousByKey.get(row.key)?.plays || 0) / previousRows.length * 100 : null
+    })).map(row => ({ ...row, gain: row.previousShare === null ? null : row.share - row.previousShare }))
+        .filter(row => row.gain > 0).sort((a, b) => b.gain - a.gain || b.plays - a.plays || a.name.localeCompare(b.name));
+    const song = calculateTopItems(currentRows, 'trackName', 'plays', 1)[0];
+    const leaders = current.filter(row => row.rank === 1);
+    const previousLeaders = previous.filter(row => row.rank === 1);
+    return {
+        asOf: formatLocalDate(new Date(asOf)), start: formatLocalDate(start), previousStart: formatLocalDate(previousStart),
+        baselineAvailable: previousRows.length > 0, rising: risers[0] || null,
+        obsession: song ? { ...song, share: song.plays / currentRows.length * 100 } : null,
+        leader: leaders.length === 1 ? leaders[0] : null, tiedLeaders: leaders.length > 1,
+        leaderChanged: previousRows.length > 0 && leaders.length === 1 && !previousLeaders.some(row => row.key === leaders[0].key),
+        previousLeaders: previousLeaders.map(row => row.name)
+    };
+}
+
 function getStartOfWeek(d) {
     const date = new Date(d);
     date.setHours(0, 0, 0, 0);
@@ -1081,8 +1164,76 @@ export function calculateDeepInsights(data) {
 }
 
 // ─────────────────────────────────────────────
-//  ARTIST VS ARTIST (COMPARE TAB)
+//  COMPARISONS
 // ─────────────────────────────────────────────
+
+export function getComparisonOptions(data, type) {
+    if (!['artist', 'track', 'album', 'year'].includes(type)) throw new Error(`Unsupported comparison type: ${type}`);
+    const music = data.filter(row => !row.isPodcast && row.trackName);
+    if (type === 'year') return [...new Set(music.map(row => row.year))].sort((a, b) => b - a)
+        .map(year => ({ key: String(year), name: String(year), label: String(year) }));
+    const field = { artist: 'artistName', track: 'trackName', album: 'albumName' }[type];
+    return calculateTopItems(music, field, 'plays', Infinity).map(row => ({
+        key: type === 'artist' ? row.name : JSON.stringify([row.name, row.artistName]),
+        name: row.name, artistName: row.artistName,
+        label: type === 'artist' ? row.name : `${row.name} - ${row.artistName}`
+    }));
+}
+
+export function calculateEntityComparison(data, type, keyA, keyB) {
+    const entities = getComparisonOptions(data, type);
+    const a = entities.find(row => row.key === keyA), b = entities.find(row => row.key === keyB);
+    if (!a || !b || a.key === b.key) return null;
+    const music = data.filter(row => !row.isPodcast && row.trackName);
+    const matches = (row, entity) => type === 'year' ? String(row.year) === entity.key
+        : type === 'artist' ? row.artistName?.trim() === entity.name
+            : row[type === 'track' ? 'trackName' : 'albumName']?.trim() === entity.name
+                && (type === 'album' ? (row.artistName || '').trim() : row.artistName || '') === entity.artistName;
+    const aRows = music.filter(row => matches(row, a)).sort((x, y) => x.ts - y.ts);
+    const bRows = music.filter(row => matches(row, b)).sort((x, y) => x.ts - y.ts);
+    const monthKey = row => type === 'year' ? String(row.month + 1).padStart(2, '0') : `${row.year}-${String(row.month + 1).padStart(2, '0')}`;
+    let labels;
+    if (type === 'year') labels = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0'));
+    else {
+        const months = [...aRows, ...bRows].map(monthKey).sort();
+        const [year, month] = months[0].split('-').map(Number);
+        const cursor = new Date(year, month - 1, 1);
+        labels = [];
+        while (formatLocalDate(cursor).slice(0, 7) <= months[months.length - 1]) {
+            labels.push(formatLocalDate(cursor).slice(0, 7));
+            cursor.setMonth(cursor.getMonth() + 1);
+        }
+    }
+    const series = rows => {
+        const buckets = new Map();
+        rows.forEach(row => {
+            const key = monthKey(row);
+            if (!buckets.has(key)) buckets.set(key, { plays: 0, minutes: 0 });
+            buckets.get(key).plays++;
+            buckets.get(key).minutes += row.durationMin;
+        });
+        const result = {};
+        for (const metric of ['plays', 'minutes']) {
+            let total = 0;
+            result[metric] = { monthly: [], cumulative: [] };
+            for (const key of labels) {
+                const value = buckets.get(key)?.[metric] || 0;
+                total += value;
+                result[metric].monthly.push(Math.round(value));
+                result[metric].cumulative.push(Math.round(total));
+            }
+        }
+        return result;
+    };
+    const trackKeys = rows => new Set(rows.map(row => JSON.stringify([row.trackName, row.artistName])));
+    const tracksA = trackKeys(aRows), tracksB = trackKeys(bRows);
+    return {
+        a, b, summaryA: calculateGlobalKPIs(aRows), summaryB: calculateGlobalKPIs(bRows),
+        labels: type === 'year' ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] : labels.map(key => `${key}-01`),
+        seriesA: series(aRows), seriesB: series(bRows),
+        sharedTracks: [...tracksA].filter(key => tracksB.has(key)).length
+    };
+}
 
 export function calculateArtistComparison(data, artistA, artistB, options = {}) {
     const cleanA = String(artistA || '').trim();
@@ -2461,6 +2612,7 @@ export function calculateWrappedStats(year, fullData) {
         topArtist,
         topAlbum,
         topPodcasts,
+        podcastPlays: yearPodcasts.length,
         podcastMinutes: Math.round(podcastMinutes),
         topSongMain,
         topArtistMain,

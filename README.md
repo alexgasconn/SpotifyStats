@@ -297,6 +297,8 @@ Read from upload settings and injected into store config:
 - Timeline chart (daily/weekly/monthly/yearly), defaulting to **plays**, with **plays / minutes / points** selection
 - Top tracks/artists/albums tables with sortable metrics and top-N controls; full titles wrap instead of being truncated, and comparison bars sit below titles
 - The same quick-facts cards, placed after the timeline and rankings
+- Three latest-period music cards: artist gaining the most listening share (percentage-point change), most-played song and its share, and artist leader changes. Week/month/year selection uses the latest imported music timestamp, not today's date; ties and missing previous periods are explicit.
+- An expandable **Top 10 ranking changes** table for songs/artists/albums, plays/minutes/points, and all-time or annual snapshots. **Accumulated rankings** is the default; **Period vs previous period** is also available.
 
 ### Data used
 
@@ -313,6 +315,8 @@ Current filtered history. KPIs and timeline plays/minutes include podcasts; rank
 - quick-facts custom computations (peak hour/day, one-hit ratio, weekend share)
 
 Timeline points sum the song Top list scores awarded within each displayed period. They use the existing weekly scoring, without championship bonuses; boundary weeks may be partial, so totals across different granularities need not match. Timeline helpers retain minutes as their API default for existing callers, while Overview explicitly starts with plays. Metric, period, and top-N choices survive dashboard filter changes; a new import resets metrics to plays and the timeline period to weekly.
+
+Movement compares full-library ranks, not just membership of the displayed Top 10. Accumulated mode compares the current all-time/annual snapshot with the snapshot before the selected calendar period began. Period mode compares that period (through the latest timestamp) with the immediately preceding calendar period, even across a year boundary. Choosing a year sets that year's latest available snapshot; annual accumulation never includes earlier years. Equal values share competition ranks. `New` means absent from a nonempty previous ranking; `n/a` means no baseline. Missing calendar periods are not skipped, and incomplete periods are not normalized to the previous period's duration. Points are recomputed within each compared snapshot using Top list scoring.
 
 ### Insights delivered
 
@@ -477,8 +481,10 @@ Filtered music events grouped weekly.
 - persona, peak, consistency/discovery cards
 - quarter momentum, daypart DNA, monthly new-artist rhythm
 - top songs/artists/albums lists
+- Each ranking item's percentage and bar show its share of **all music plays in the selected year**, not just the Top 5. Podcast shares use all podcast plays in the year instead.
 - monthly listening volume chart for the selected year only (no previous-year series)
 - top 5 songs or artists by plays for each month of the selected year, with artist names, play counts and clickable details; months without music are explicitly marked
+- Monthly Top 5 percentages and bars use that month's **total music plays**, including music outside the Top 5.
 
 ### Data used
 
@@ -645,6 +651,9 @@ Podcast entries (`isPodcast` or episode/show fields).
 
 ### What user sees
 
+- Mode selector: artists, songs, albums, or years. Song/album identities include their artist.
+- Song/album/year modes show key listening metrics, available listening dates, shared artist-qualified songs, monthly volume and cumulative monthly plays/minutes, with swap and metric controls.
+- Year comparisons always use the full imported music history, ignoring all dashboard filters; months align January through December. Totals reflect each year's available history, not equal-duration samples.
 - artist A vs artist B selector
 - side-by-side overview of key metrics and cumulative listening chart
 - expandable scorecard, weighted verdict and scoring settings

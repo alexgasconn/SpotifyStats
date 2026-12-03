@@ -27,7 +27,7 @@ function entry(artistName, date, durationMin, skipped = false) {
     return { artistName, date, ts, year: ts.getFullYear(), month: ts.getMonth(), weekday: (ts.getDay() + 6) % 7, hour: 12, timeOfDay: 'afternoon', trackName: 'Track', albumName: 'Album', durationMin, skipped };
 }
 
-function setup(data) {
+function setup(data, full = data) {
     const container = new Element('compare-content');
     let elements = new Map();
     let weights = [];
@@ -58,7 +58,7 @@ function setup(data) {
         renderCompareRaceChart: (...args) => chartCalls.push(['race', ...args]),
         renderCompareGroupedBar: (...args) => chartCalls.push(['profile', ...args])
     };
-    const context = { store, charts, esc, formatDate, document: { getElementById: () => container }, window: { spotifyData: { filtered: data } } };
+    const context = { store, charts, esc, formatDate, document: { getElementById: () => container }, window: { spotifyData: { filtered: data, full } } };
     vm.runInNewContext(source, context);
     context.renderCompareTab();
     return { container, chartCalls, get: id => elements.get(id), weights: () => weights };
@@ -80,6 +80,86 @@ test('overview compares filtered values and keeps charts and detailed sections c
     assert.equal(app.get('compare-profiles').open, true);
     assert.equal(app.chartCalls.filter(call => call[0] === 'profile').length, 8);
     assert.match(app.container.markup, /compare-key-a">B/);
+});
+
+test('song and album comparisons keep artist-qualified identities and fill calendar gaps', () => {
+    const data = [
+        entry('A', '2025-01-01', 2), entry('A', '2025-03-01', 3),
+        entry('B', '2025-03-02', 10), { ...entry('A', '2025-01-01', 100), isPodcast: true }
+    ];
+    for (const type of ['track', 'album']) {
+        const options = store.getComparisonOptions(data, type);
+        assert.equal(options.length, 2);
+        assert.notEqual(options[0].key, options[1].key);
+        const a = options.find(row => row.artistName === 'A'), b = options.find(row => row.artistName === 'B');
+        const cmp = store.calculateEntityComparison(data, type, a.key, b.key);
+        assert.deepEqual(cmp.labels, ['2025-01-01', '2025-02-01', '2025-03-01']);
+        assert.equal(cmp.summaryA.totalPlays, 2);
+        assert.equal(cmp.summaryA.totalMinutes, 5);
+        assert.equal(cmp.summaryB.totalMinutes, 10);
+        assert.deepEqual(cmp.seriesA.plays.monthly, [1, 0, 1]);
+        assert.deepEqual(cmp.seriesA.minutes.cumulative, [2, 2, 5]);
+        assert.equal(cmp.sharedTracks, 0);
+        assert.equal(store.calculateEntityComparison(data, type, a.key, a.key), null);
+    }
+});
+
+test('year comparisons align January through December without merging artists or mutating calendar dates', () => {
+    const data = [
+        entry('A', '2024-01-01', 0.6), entry('A', '2024-02-29', 0.6),
+        entry('B', '2025-02-28', 10), entry('A', '2025-12-31', 5)
+    ];
+    const original = data.map(row => row.ts.getTime());
+    const cmp = store.calculateEntityComparison(data, 'year', '2024', '2025');
+    assert.equal(cmp.labels.length, 12);
+    assert.deepEqual(cmp.labels.slice(0, 2), ['Jan', 'Feb']);
+    assert.deepEqual(cmp.seriesA.plays.monthly.slice(0, 3), [1, 1, 0]);
+    assert.deepEqual(cmp.seriesB.plays.monthly.slice(0, 3), [0, 1, 0]);
+    assert.equal(cmp.seriesA.minutes.cumulative.at(-1), cmp.summaryA.totalMinutes);
+    assert.equal(cmp.seriesB.minutes.cumulative.at(-1), 15);
+    assert.equal(cmp.sharedTracks, 1);
+    assert.equal(cmp.summaryA.uniqueTracks, 1);
+    assert.equal(cmp.summaryB.uniqueTracks, 2);
+    assert.deepEqual(data.map(row => row.ts.getTime()), original);
+    assert.equal(store.calculateEntityComparison(data, 'year', '2000', '2025'), null);
+    assert.throws(() => store.getComparisonOptions(data, 'invalid'), /Unsupported comparison type/);
+});
+
+test('Compare switches modes, years use full history, and artist scoring remains available', () => {
+    const filtered = [entry('A', '2025-01-01', 10), entry('B', '2025-01-01', 5)];
+    const app = setup(filtered, [...filtered, entry('C', '2024-02-29', 20)]);
+    const changeType = type => { app.get('compare-type').value = type; app.get('compare-type').fire('change'); };
+    for (const type of ['track', 'album']) {
+        changeType(type);
+        assert.match(app.container.markup, /distinguished by artist/);
+        assert.match(app.container.markup, /Track - A|Album - A/);
+        assert.match(app.container.markup, /Track - B|Album - B/);
+        const before = app.get('compare-entity-a').value;
+        app.get('compare-entity-swap').fire('click');
+        assert.notEqual(app.get('compare-entity-a').value, before);
+        app.get('compare-entity-metric').value = 'minutes';
+        app.get('compare-entity-metric').fire('change');
+        assert.equal(app.chartCalls.at(-1).at(-1), 'Minutes');
+    }
+    changeType('year');
+    assert.match(app.container.markup, /all dashboard filters are ignored/);
+    assert.match(app.container.markup, /2024/);
+    assert.equal(app.chartCalls.at(-1)[2].length, 12);
+    changeType('artist');
+    assert.ok(app.get('compare-verdict'));
+    assert.ok(app.get('compare-random-btn'));
+});
+
+test('comparison type can be changed even when the current filters contain fewer than two entities', () => {
+    const app = setup([], [entry('A', '2024-01-01', 1), entry('A', '2025-01-01', 1)]);
+    assert.match(app.container.markup, /No music data/);
+    app.get('compare-type').value = 'year';
+    app.get('compare-type').fire('change');
+    assert.ok(app.get('compare-entity-a'));
+    app.get('compare-type').value = 'album';
+    app.get('compare-type').fire('change');
+    assert.match(app.container.markup, /Need at least two albums/);
+    assert.ok(app.get('compare-type'));
 });
 
 test('score settings stay open on changes and zero values do not produce colored bars', () => {
