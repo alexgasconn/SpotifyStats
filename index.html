@@ -43,25 +43,18 @@
                         &#9881; Analysis Settings <span class="toggle-arrow">&#8964;</span>
                     </button>
                     <div class="settings-grid hidden" id="settings-grid">
+                        <h3 class="settings-section-title">Listening history</h3>
 
                         <div class="setting-item">
-                            <label for="cfg-min-play">Minimum play time to count</label>
+                            <label for="cfg-min-play">Minimum play to count</label>
                             <div class="setting-input-row">
                                 <input type="number" id="cfg-min-play" min="0" max="300" value="30">
                                 <span class="setting-unit">seconds</span>
                             </div>
-                            <small>Plays shorter than this are ignored entirely.</small>
+                            <small>Shorter plays are left out of the dashboard. AFK detection evaluates full sessions instead of discarding long songs.</small>
                         </div>
 
-                        <div class="setting-item">
-                            <label for="cfg-max-play">Maximum music play duration</label>
-                            <div class="setting-input-row">
-                                <input type="number" id="cfg-max-play" min="1" max="1440" value="15">
-                                <span class="setting-unit">minutes</span>
-                            </div>
-                            <small>Music plays longer than this are discarded to reduce AFK records. Recommended: 15 minutes. Podcasts are unaffected.</small>
-                        </div>
-
+                        <h3 class="settings-section-title">Skip detection</h3>
                         <div class="setting-item">
                             <label for="cfg-skip-mode">Skip detection method</label>
                             <select id="cfg-skip-mode">
@@ -69,7 +62,7 @@
                                 <option value="time">Time threshold only</option>
                                 <option value="both" selected>Both (reason + time)</option>
                             </select>
-                            <small>How a play is classified as a skip.</small>
+                            <small>Choose whether Spotify's end reason, play length, or both determine a skip.</small>
                         </div>
 
                         <div class="setting-item" id="cfg-skip-threshold-row">
@@ -81,6 +74,7 @@
                             <small>Plays under this duration count as skips (when time-based).</small>
                         </div>
 
+                        <h3 class="settings-section-title">Dashboard and rankings</h3>
                         <div class="setting-item">
                             <label for="cfg-top-n">Top lists size</label>
                             <select id="cfg-top-n">
@@ -115,6 +109,25 @@
                             <small>Balance between play count and listening time for F1 rankings.</small>
                         </div>
 
+                        <h3 class="settings-section-title">AFK session filter</h3>
+                        <label class="setting-check setting-check-wide">
+                            <input type="checkbox" id="cfg-exclude-afk-sessions" checked>
+                            <span>
+                                Exclude likely background sessions (recommended)
+                                <small>On by default. This is an estimate based on listening patterns, not proof that you were away.</small>
+                            </span>
+                        </label>
+                        <div class="setting-item">
+                            <label for="cfg-afk-mode">Detection intensity</label>
+                            <select id="cfg-afk-mode">
+                                <option value="light">Light — only very likely background sessions</option>
+                                <option value="balanced" selected>Balanced — recommended</option>
+                                <option value="strong">Strong — catches more possible sessions</option>
+                            </select>
+                            <small>Stronger detection excludes more sessions and may remove real passive listening.</small>
+                        </div>
+
+                        <h3 class="settings-section-title">Content and naming</h3>
                         <div class="settings-checks">
                             <label class="setting-check">
                                 <input type="checkbox" id="cfg-podcasts" checked>
@@ -130,14 +143,7 @@
                             </label>
                             <label class="setting-check">
                                 <input type="checkbox" id="cfg-merge-track-versions">
-                                <span>Count remasters and Taylor's Versions as the same song</span>
-                            </label>
-                            <label class="setting-check setting-check-wide">
-                                <input type="checkbox" id="cfg-exclude-afk-sessions">
-                                <span>
-                                    Exclude AFK-like sessions from statistics
-                                    <small>Filters sessions of 45+ minutes with high playback continuity, few skips, and a stable artist. This is an estimate, not proof of inactivity.</small>
-                                </span>
+                                <span>Group remasters and Taylor's Versions with the original song</span>
                             </label>
                         </div>
 

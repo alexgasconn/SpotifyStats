@@ -13,6 +13,17 @@ let f1StandingsSort = { key: 'points', dir: 'desc' };
 let f1AllTimeSort = { key: 'totalPoints', dir: 'desc' };
 let f1WeekSort = { key: 'rank', dir: 'asc' };
 
+function sortMark(state, key) {
+    return state.key === key
+        ? `<span class="f1-sort-indicator" aria-hidden="true">${state.dir === 'asc' ? '▲' : '▼'}</span>`
+        : '';
+}
+
+function sortHeader(table, key, label, state) {
+    const sort = state.key === key ? (state.dir === 'asc' ? 'ascending' : 'descending') : 'none';
+    return `<th scope="col" tabindex="0" aria-sort="${sort}" aria-label="Ordenar por ${label}" class="f1-sortable-th" data-f1-table="${table}" data-sort-key="${key}">${label}${sortMark(state, key)}</th>`;
+}
+
 export function renderF1Tab() {
     const container = document.getElementById('f1-content');
     if (!container) return;
@@ -34,14 +45,13 @@ export function renderF1Tab() {
 
     const leader = stats.standings[0];
     const second = stats.standings[1];
+    const seasonRank = new Map(stats.standings.map((row, index) => [row.key, index + 1]));
     const gap = leader && second ? leader.points - second.points : 0;
     const totalMinutes = stats.standings.reduce((s, r) => s + r.minutes, 0);
     const weeks = stats.weekly.slice().reverse().map((w, idx) => ({ weekStart: w.weekStart, label: `Semana ${stats.weekly.length - idx}`, idx: stats.weekly.length - idx - 1 }));
     if (f1WeekIndex >= stats.weekly.length) f1WeekIndex = -1;
     if (f1WeekIndex < -1) f1WeekIndex = -1;
     const activeWeekIndex = resolveF1WeekIndex(stats.weekly.length, f1WeekIndex);
-    const sortMark = (state, key) => state.key === key ? (state.dir === 'asc' ? ' ▲' : ' ▼') : '';
-
     const currentWeight = store.getConfig().f1MinutesWeight;
     const currentPlaysWeight = 100 - currentWeight;
 
@@ -84,25 +94,32 @@ export function renderF1Tab() {
         </div>
         ${buildF1SeasonHighlights(stats)}
         <div class="f1-grid">
-            <div class="f1-card" style="grid-column:1/-1"><h3>📅 Evolución de puntos de la temporada</h3>
-                <p class="f1-card-description">Puntos acumulados por los principales participantes; cambia entre vista mensual y semanal.</p>
+            <div class="f1-visual-grid">
+                <div class="f1-card"><h3>🏆 Puntos de la temporada</h3>
+                    <p class="f1-card-description">Los 10 primeros, ordenados por puntos acumulados. Pasa el cursor por una barra para ver victorias y podios.</p>
+                    <div class="f1-chart-wrap f1-standings-chart-wrap"><canvas id="f1-standings-chart" role="img" aria-label="Gráfico de barras con los diez primeros de la clasificación"></canvas></div>
+                </div>
+                <div class="f1-card"><h3>📈 Evolución de puntos</h3>
+                    <p class="f1-card-description">Puntos acumulados por los principales participantes durante la temporada.</p>
                 <div class="timeline-controls" id="f1EvolutionControls">
                     <button class="timeline-btn ${f1EvolutionUnit === 'month' ? 'active' : ''}" data-unit="month">Por mes</button>
                     <button class="timeline-btn ${f1EvolutionUnit === 'week' ? 'active' : ''}" data-unit="week">Por semana</button>
-                </div><div style="height:310px"><canvas id="f1-evolution-chart"></canvas></div></div>
+                </div><div class="f1-chart-wrap"><canvas id="f1-evolution-chart" role="img" aria-label="Gráfico de líneas con la evolución de puntos acumulados"></canvas></div></div>
+            </div>
             <div class="f1-card" style="grid-column:1/-1"><h3>🏁 Clasificación de ${stats.selectedYear}</h3>
-                <p class="f1-card-description">Los 15 primeros de la temporada, ordenados por puntos acumulados.</p><div style="overflow:auto;">
+                <p class="f1-card-description">Los 15 primeros. Haz clic en una columna para ordenar; la posición y las medallas reflejan siempre la clasificación por puntos.</p>
+                <div class="f1-table-wrap" tabindex="0" role="region" aria-label="Clasificación de temporada desplazable">
                 <table class="f1-standings f1-standings-detailed f1-podium-highlight"><thead><tr>
-                    <th>#</th>
-                    <th class="f1-sortable-th" data-f1-table="standings" data-sort-key="name">Nombre${sortMark(f1StandingsSort, 'name')}</th>
-                    <th class="f1-sortable-th" data-f1-table="standings" data-sort-key="weeksWon">Victorias${sortMark(f1StandingsSort, 'weeksWon')}</th>
-                    <th class="f1-sortable-th" data-f1-table="standings" data-sort-key="podiums">Podios${sortMark(f1StandingsSort, 'podiums')}</th>
-                    <th class="f1-sortable-th" data-f1-table="standings" data-sort-key="bestWinStreak">Racha Top 10${sortMark(f1StandingsSort, 'bestWinStreak')}</th>
-                    <th class="f1-sortable-th" data-f1-table="standings" data-sort-key="fastestLaps">Vueltas rápidas ⚡${sortMark(f1StandingsSort, 'fastestLaps')}</th>
-                    <th class="f1-sortable-th" data-f1-table="standings" data-sort-key="minutes">Minutos${sortMark(f1StandingsSort, 'minutes')}</th>
-                    <th class="f1-sortable-th" data-f1-table="standings" data-sort-key="points">Puntos${sortMark(f1StandingsSort, 'points')}</th>
+                    <th scope="col">Puesto</th>
+                    ${sortHeader('standings', 'name', 'Participante', f1StandingsSort)}
+                    ${sortHeader('standings', 'weeksWon', 'Victorias', f1StandingsSort)}
+                    ${sortHeader('standings', 'podiums', 'Podios', f1StandingsSort)}
+                    ${sortHeader('standings', 'bestWinStreak', 'Racha Top 10', f1StandingsSort)}
+                    ${sortHeader('standings', 'fastestLaps', 'Vueltas rápidas ⚡', f1StandingsSort)}
+                    ${sortHeader('standings', 'minutes', 'Minutos', f1StandingsSort)}
+                    ${sortHeader('standings', 'points', 'Puntos', f1StandingsSort)}
                 </tr></thead><tbody>
-                    ${sortedStandings.slice(0, 15).map((r, i) => { const p = ((r.minutes / totalMinutes) * 100).toFixed(1); return `<tr><td><strong>${i + 1}</strong></td><td>${esc(r.name)}${r.subtitle ? `<div style="font-size:0.7rem;color:var(--text-muted)">${esc(r.subtitle)}</div>` : ''}</td><td><strong>${r.weeksWon}</strong></td><td>${r.podiums}</td><td>${r.bestWinStreak || 0}</td><td>${r.fastestLaps || 0}</td><td>${Math.round(r.minutes)}<span style="color:var(--text-muted);font-size:0.8rem"> (${p}%)</span></td><td><strong style="color:var(--green)">${r.points}</strong></td></tr>`; }).join('')}
+                    ${sortedStandings.slice(0, 15).map(r => { const rank = seasonRank.get(r.key); const p = totalMinutes ? ((r.minutes / totalMinutes) * 100).toFixed(1) : '0.0'; return `<tr class="f1-podium-row${rank <= 3 ? ` f1-podium-row-${rank}` : ''}"><td><strong>${rank}</strong></td><td>${esc(r.name)}${r.subtitle ? `<div class="f1-table-subtitle">${esc(r.subtitle)}</div>` : ''}</td><td><strong>${r.weeksWon}</strong></td><td>${r.podiums}</td><td>${r.bestWinStreak || 0}</td><td>${r.fastestLaps || 0}</td><td>${Math.round(r.minutes)}<span class="f1-table-muted"> (${p}%)</span></td><td><strong class="f1-points">${r.points}</strong></td></tr>`; }).join('')}
                 </tbody></table></div></div>
             <div class="f1-card" style="grid-column:1/-1"><h3>📋 Clasificación semanal: 10 primeros</h3>
                 <p class="f1-card-description">Consulta quién puntuó en cada semana. Usa los controles para cambiar de semana y ordenar los resultados.</p>
@@ -117,33 +134,35 @@ export function renderF1Tab() {
                         <button id="f1-week-next" class="secondary-btn" ${activeWeekIndex >= (stats.weekly.length - 1) ? 'disabled' : ''}>Siguiente ▶</button>
                         <span style="font-size:0.8rem;color:var(--text-muted);">Semana ${activeWeekIndex + 1} de ${stats.weekly.length}</span>
                     </div></div>
-                <div id="f1-week-details" style="overflow:auto;"></div></div>
+                <div id="f1-week-details"></div></div>
             <div class="f1-card" style="grid-column:1/-1"><h3>🏆 Récords históricos</h3>
                 <p class="f1-card-description">Como en los JJ. OO., cuenta medallas por temporada. «Top 5» indica cuántas temporadas terminó cada participante entre los cinco primeros. Se muestran los 20 primeros.</p>
+                <div class="f1-table-wrap" tabindex="0" role="region" aria-label="Récords históricos desplazables">
                 <table class="f1-standings"><thead><tr>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="name">Nombre${sortMark(f1AllTimeSort, 'name')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="golds">Oros${sortMark(f1AllTimeSort, 'golds')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="silvers">Platas${sortMark(f1AllTimeSort, 'silvers')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="bronzes">Bronces${sortMark(f1AllTimeSort, 'bronzes')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="top5Finishes">Top 5${sortMark(f1AllTimeSort, 'top5Finishes')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="totalWins">Victorias${sortMark(f1AllTimeSort, 'totalWins')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="totalPodiums">Podios${sortMark(f1AllTimeSort, 'totalPodiums')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="bestWinStreak">Racha Top 10${sortMark(f1AllTimeSort, 'bestWinStreak')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="totalFastestLaps">Vueltas rápidas ⚡${sortMark(f1AllTimeSort, 'totalFastestLaps')}</th>
-                    <th class="f1-sortable-th" data-f1-table="alltime" data-sort-key="totalPoints">Puntos${sortMark(f1AllTimeSort, 'totalPoints')}</th>
+                    ${sortHeader('alltime', 'name', 'Participante', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'golds', 'Oros', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'silvers', 'Platas', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'bronzes', 'Bronces', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'top5Finishes', 'Top 5', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'totalWins', 'Victorias', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'totalPodiums', 'Podios', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'bestWinStreak', 'Racha Top 10', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'totalFastestLaps', 'Vueltas rápidas ⚡', f1AllTimeSort)}
+                    ${sortHeader('alltime', 'totalPoints', 'Puntos', f1AllTimeSort)}
                 </tr></thead><tbody>
-                    ${sortedAllTime.slice(0, 20).map(r => `<tr><td>${esc(r.name)}${r.subtitle ? `<div style="font-size:0.7rem;color:var(--text-muted);">${esc(r.subtitle)}</div>` : ''}</td><td>${r.golds}</td><td>${r.silvers}</td><td>${r.bronzes}</td><td><strong>${r.top5Finishes}</strong></td><td>${r.totalWins}</td><td>${r.totalPodiums}</td><td>${r.bestWinStreak || 0}</td><td>${r.totalFastestLaps}</td><td><strong style="color:var(--green)">${r.totalPoints}</strong></td></tr>`).join('')}
-                </tbody></table></div>
+                    ${sortedAllTime.slice(0, 20).map(r => `<tr><td>${esc(r.name)}${r.subtitle ? `<div class="f1-table-subtitle">${esc(r.subtitle)}</div>` : ''}</td><td>${r.golds}</td><td>${r.silvers}</td><td>${r.bronzes}</td><td><strong>${r.top5Finishes}</strong></td><td>${r.totalWins}</td><td>${r.totalPodiums}</td><td>${r.bestWinStreak || 0}</td><td>${r.totalFastestLaps}</td><td><strong class="f1-points">${r.totalPoints}</strong></td></tr>`).join('')}
+                </tbody></table></div></div>
             <div class="f1-card" style="grid-column:1/-1"><h3>📆 Los 5 primeros de cada año</h3>
                 <p class="f1-card-description">Clasificación final de cada temporada, según los puntos acumulados. Incluye victorias, podios y minutos escuchados.</p>
-                <div style="overflow:auto"><table class="f1-standings f1-yearly-results"><thead><tr>
+                <div class="f1-table-wrap" tabindex="0" role="region" aria-label="Resultados anuales desplazables"><table class="f1-standings f1-yearly-results"><thead><tr>
                     <th>Año</th><th>Posición</th><th>Participante</th><th>Puntos</th><th>Victorias</th><th>Podios</th><th>Minutos</th>
                 </tr></thead><tbody>
-                    ${yearlyTop5Rows.map(({ year, position, record }) => `<tr><td><strong>${year}</strong></td><td>${position}.º</td><td>${esc(record.name)}${record.subtitle ? `<div style="font-size:0.7rem;color:var(--text-muted);">${esc(record.subtitle)}</div>` : ''}</td><td><strong style="color:var(--green)">${record.points}</strong></td><td>${record.weeksWon}</td><td>${record.podiums}</td><td>${record.minutes.toLocaleString('es-ES')}</td></tr>`).join('')}
+                    ${yearlyTop5Rows.map(({ year, position, record }) => `<tr class="f1-podium-row${position <= 3 ? ` f1-podium-row-${position}` : ''}"><td><strong>${year}</strong></td><td>${position}.º</td><td>${esc(record.name)}${record.subtitle ? `<div class="f1-table-subtitle">${esc(record.subtitle)}</div>` : ''}</td><td><strong class="f1-points">${record.points}</strong></td><td>${record.weeksWon}</td><td>${record.podiums}</td><td>${record.minutes.toLocaleString('es-ES')}</td></tr>`).join('')}
                 </tbody></table></div>
         </div>`;
 
     renderF1WeekDetails(stats, f1WeekIndex, f1WeekSort);
+    charts.renderF1StandingsChart(stats.standings.slice(0, 10));
     renderF1Evolution(stats);
 
     document.getElementById('f1-mode')?.addEventListener('change', (e) => { f1Mode = e.target.value; renderF1Tab(); });
@@ -180,15 +199,24 @@ export function renderF1Tab() {
         btn.addEventListener('click', () => { f1EvolutionUnit = btn.dataset.unit || 'month'; container.querySelectorAll('#f1EvolutionControls .timeline-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active'); renderF1Evolution(stats); });
     });
 
-    container.querySelectorAll('.f1-sortable-th').forEach(th => {
-        th.addEventListener('click', () => {
+    const sortF1Table = th => {
             const table = th.dataset.f1Table, key = th.dataset.sortKey;
             const toggle = (state, nextKey) => ({ key: nextKey, dir: state.key === nextKey ? (state.dir === 'asc' ? 'desc' : 'asc') : 'desc' });
             if (table === 'standings') { f1StandingsSort = toggle(f1StandingsSort, key); renderF1Tab(); }
             else if (table === 'alltime') { f1AllTimeSort = toggle(f1AllTimeSort, key); renderF1Tab(); }
             else if (table === 'week') { f1WeekSort = { key, dir: f1WeekSort.key === key ? (f1WeekSort.dir === 'asc' ? 'desc' : 'asc') : 'desc' }; renderF1WeekDetails(stats, f1WeekIndex, f1WeekSort); }
-        });
-    });
+    };
+    container.onclick = event => {
+        const th = event.target.closest?.('.f1-sortable-th');
+        if (th && container.contains(th)) sortF1Table(th);
+    };
+    container.onkeydown = event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const th = event.target.closest?.('.f1-sortable-th');
+        if (!th || !container.contains(th)) return;
+        event.preventDefault();
+        sortF1Table(th);
+    };
 }
 
 function renderF1Evolution(stats) {
@@ -219,27 +247,24 @@ function renderF1WeekDetails(stats, weekIdx, sortState = { key: 'rank', dir: 'as
         return (av - bv) * dir;
     });
 
-    const weekSortMark = (key) => sortState.key === key ? (sortState.dir === 'asc' ? ' ▲' : ' ▼') : '';
-
     const wCfg = store.getConfig().f1MinutesWeight;
-    const scoreLabel = `${wCfg}/${100 - wCfg} puntuación`;
+    const scoreLabel = `Índice ${100 - wCfg}/${wCfg}`;
 
     container.innerHTML = `
-        <div style="padding:0.8rem;margin-bottom:1rem;background:rgba(29,185,84,0.08);border-radius:var(--radius);text-align:center;">
-            <div style="font-size:0.8rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;">Semana del <strong style="color:var(--green);font-size:1rem">${formatDate(targetWeek.weekStart)}</strong> ${weekLabel}</div>
-        </div>
+        <p class="f1-week-label">Semana del <strong>${formatDate(targetWeek.weekStart)}</strong> ${weekLabel}</p>
+        <div class="f1-table-wrap f1-week-table-wrap" tabindex="0" role="region" aria-label="Clasificación semanal desplazable">
         <table class="f1-standings f1-standings-week"><thead><tr>
-            <th class="f1-sortable-th" data-f1-table="week" data-sort-key="rank">Puesto${weekSortMark('rank')}</th>
-            <th class="f1-sortable-th" data-f1-table="week" data-sort-key="name">Participante${weekSortMark('name')}</th>
-            <th class="f1-sortable-th" data-f1-table="week" data-sort-key="minutes">Minutos${weekSortMark('minutes')}</th>
-            <th class="f1-sortable-th" data-f1-table="week" data-sort-key="plays">Reproducciones${weekSortMark('plays')}</th>
-            <th class="f1-sortable-th" data-f1-table="week" data-sort-key="weightedScore">${scoreLabel}${weekSortMark('weightedScore')}</th>
-            <th class="f1-sortable-th" data-f1-table="week" data-sort-key="basePoints">Puntos base${weekSortMark('basePoints')}</th>
-            <th class="f1-sortable-th" data-f1-table="week" data-sort-key="bonusPoints">Extra ⚡${weekSortMark('bonusPoints')}</th>
-            <th class="f1-sortable-th" data-f1-table="week" data-sort-key="points">Total${weekSortMark('points')}</th>
+            ${sortHeader('week', 'rank', 'Puesto', sortState)}
+            ${sortHeader('week', 'name', 'Participante', sortState)}
+            ${sortHeader('week', 'minutes', 'Minutos', sortState)}
+            ${sortHeader('week', 'plays', 'Reproducciones', sortState)}
+            ${sortHeader('week', 'weightedScore', scoreLabel, sortState)}
+            ${sortHeader('week', 'basePoints', 'Puntos base', sortState)}
+            ${sortHeader('week', 'bonusPoints', 'Extra ⚡', sortState)}
+            ${sortHeader('week', 'points', 'Total', sortState)}
         </tr></thead><tbody>
-            ${rows.map(r => `<tr><td><strong>${r.rank}</strong></td><td>${r.fastestLap ? '⚡ ' : ''}${esc(r.name)}${r.subtitle ? `<div style="font-size:0.7rem;color:var(--text-muted)">${esc(r.subtitle)}</div>` : ''}</td><td>${r.minutes}</td><td>${r.plays}</td><td>${r.weightedScore.toFixed(3)}</td><td>${r.basePoints}</td><td class="${r.bonusPoints > 0 ? 'f1-bonus' : ''}">${r.bonusPoints > 0 ? '+' + r.bonusPoints : '—'}</td><td><strong style="color:var(--green)">${r.points}</strong></td></tr>`).join('')}
-        </tbody></table>`;
+            ${rows.map(r => `<tr class="f1-podium-row${r.rank <= 3 ? ` f1-podium-row-${r.rank}` : ''}"><td><strong>${r.rank}</strong></td><td>${r.fastestLap ? '⚡ ' : ''}${esc(r.name)}${r.subtitle ? `<div class="f1-table-subtitle">${esc(r.subtitle)}</div>` : ''}</td><td>${r.minutes}</td><td>${r.plays}</td><td>${r.weightedScore.toFixed(3)}</td><td>${r.basePoints}</td><td class="${r.bonusPoints > 0 ? 'f1-bonus' : ''}">${r.bonusPoints > 0 ? '+' + r.bonusPoints : '—'}</td><td><strong class="f1-points">${r.points}</strong></td></tr>`).join('')}
+        </tbody></table></div>`;
 }
 
 function buildF1SeasonHighlights(stats) {

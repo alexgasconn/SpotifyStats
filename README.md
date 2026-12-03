@@ -99,7 +99,7 @@ The pipeline maps each record into a canonical event object with fields includin
 - malformed entries and invalid timestamps are dropped individually
 - malformed JSON files or non-array payloads abort processing with a clear error
 - entries below configured minimum play time are discarded
-- music plays longer than the configured maximum duration (15 minutes by default) are discarded; podcasts are unaffected
+- long music plays are retained; likely background listening is filtered at the session level instead of using a fixed per-song cutoff
 
 ### Not used in primary runtime
 
@@ -201,7 +201,7 @@ This project follows a clear in-browser ETL pattern.
 - scans entries for supported Spotify history filename patterns
 - parses and normalizes one history file at a time, avoiding a concatenated raw copy
 - retains valid short plays separately for forecasting
-- optionally filters AFK-like listening sessions from dashboard and forecast data
+- filters likely AFK-like listening sessions from dashboard and forecast data by default; users can disable the filter or choose an intensity
 
 ### 2. Cleaning
 
@@ -928,7 +928,6 @@ The Streamlit app and browser app are separate implementations. The browser app 
 Upload-time settings control ingestion semantics:
 
 - `Minimum play time to count` (seconds)
-- `Maximum music play duration` (minutes; defaults to the recommended 15-minute AFK filter)
 - `Skip detection method`:
   - reason-only
   - time-only
@@ -937,13 +936,17 @@ Upload-time settings control ingestion semantics:
 - `Top lists size`
 - `Listening streak gap` (days)
 - `F1 score weight` (plays vs minutes)
-- `Exclude AFK-like sessions from statistics` (off by default; excludes sessions of at least 45 minutes with a Listening Inertia Score of 75 or higher)
+- `Exclude likely background sessions` (on by default)
+- `Detection intensity`:
+  - light: sessions of at least 90 minutes and score 82+
+  - balanced (default): sessions of at least 45 minutes and score 75+
+  - strong: sessions of at least 30 minutes and score 65+
 - include toggles:
   - podcasts
   - offline plays
   - incognito plays
 
-The AFK-like detector scores playback continuity, skip rate, session duration, and dominant-artist share. It only infers background-like listening from the export; it cannot confirm whether the listener was away.
+The AFK-like detector scores playback continuity, skip rate, session duration, and dominant-artist share; sessions need at least three tracks. Stronger intensity catches more possible background sessions and can also remove real passive listening. The detector only infers background-like listening from the export; it cannot confirm whether the listener was away.
 
 These settings materially change downstream KPIs and should be considered part of experiment/config metadata when sharing results.
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterAfkLikeSessions, getForecastData, processSpotifyZip } from '../js/store.js';
+import { filterAfkLikeSessions, getConfig, getForecastData, processSpotifyZip } from '../js/store.js';
 
 function rawTrack(index, { artist = 'Artist', skipped = false, durationMs = 4 * 60 * 1000 } = {}) {
     return {
@@ -47,6 +47,20 @@ test('excludes long, continuous, low-skip sessions but keeps short or interactiv
     assert.equal(data.length, 40);
 });
 
+test('AFK intensity increases exclusions from light to balanced to strong', () => {
+    const longSession = Array.from({ length: 15 }, (_, index) => processedEntry(index));
+    const mediumSession = Array.from({ length: 10 }, (_, index) => processedEntry(index + 30));
+    const data = [...longSession, ...mediumSession];
+
+    const light = filterAfkLikeSessions(data, 'light');
+    const balanced = filterAfkLikeSessions(data, 'balanced');
+    const strong = filterAfkLikeSessions(data, 'strong');
+
+    assert.equal(light.length, 25);
+    assert.equal(balanced.length, 10);
+    assert.equal(strong.length, 0);
+});
+
 test('applies the setting consistently to imported and forecast data', async () => {
     const originalJSZip = globalThis.JSZip;
     const tracks = [
@@ -66,7 +80,16 @@ test('applies the setting consistently to imported and forecast data', async () 
     };
 
     try {
-        const config = { minPlayMs: 0, maxPlayMs: 15 * 60 * 1000 };
+        const config = { minPlayMs: 0 };
+        const filteredByDefault = await processSpotifyZip({}, config);
+        assert.equal(filteredByDefault.length, 1);
+        assert.equal(getForecastData().length, 1);
+        assert.equal(getConfig().excludeAfkLikeSessions, true);
+        assert.equal(getConfig().afkDetectionMode, 'balanced');
+
+        const light = await processSpotifyZip({}, { ...config, afkDetectionMode: 'light' });
+        assert.equal(light.length, 16);
+
         const unfiltered = await processSpotifyZip({}, { ...config, excludeAfkLikeSessions: false });
         assert.equal(unfiltered.length, 16);
 

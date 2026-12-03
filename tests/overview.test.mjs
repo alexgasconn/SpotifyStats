@@ -177,6 +177,7 @@ test('timeline chart labels, tooltips and axis match the selected metric', () =>
         .replace(/^import .*$/gm, '').replace(/^export /gm, '');
     let chart;
     class Chart {
+        static defaults = { font: {}, plugins: { legend: { labels: {} }, tooltip: {} } };
         static register() {}
         constructor(_canvas, config) { chart = config; }
         destroy() {}

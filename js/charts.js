@@ -25,6 +25,20 @@ const COLORS = ['#1DB954', '#17A2B8', '#FFC107', '#FD7E14', '#6F42C1', '#E83E8C'
 const GRID = '#282828';
 const TICK = '#b3b3b3';
 
+Chart.defaults.color = TICK;
+Chart.defaults.font.family = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
+Chart.defaults.font.size = 12;
+Chart.defaults.plugins.legend.labels.usePointStyle = true;
+Chart.defaults.plugins.legend.labels.pointStyle = 'circle';
+Chart.defaults.plugins.legend.labels.boxWidth = 8;
+Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(15, 17, 19, 0.96)';
+Chart.defaults.plugins.tooltip.borderColor = '#3a3a3a';
+Chart.defaults.plugins.tooltip.borderWidth = 1;
+Chart.defaults.plugins.tooltip.titleColor = '#ffffff';
+Chart.defaults.plugins.tooltip.bodyColor = '#dedede';
+Chart.defaults.plugins.tooltip.padding = 10;
+Chart.defaults.plugins.tooltip.cornerRadius = 8;
+
 const baseScales = {
     y: { ticks: { color: TICK }, grid: { color: GRID } },
     x: { ticks: { color: TICK }, grid: { display: false } }
@@ -328,37 +342,120 @@ export function renderBubbleChart(canvasId, matrixData) {
 
 // ── F1 CHAMPIONSHIP ───────────────────────────────────────────────────────────
 
+export function renderF1StandingsChart(rows) {
+    const medals = ['#FFD700', '#C0C0C0', '#CD7F32'];
+    const labels = rows.map(row => row.subtitle ? `${row.name} — ${row.subtitle}` : row.name);
+    make('f1-standings-chart', {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [{
+                label: 'Puntos',
+                data: rows.map(row => row.points),
+                backgroundColor: rows.map((_, index) => medals[index] || COLORS[index % COLORS.length]),
+                borderRadius: 5,
+                borderSkipped: false,
+                barPercentage: 0.72,
+                categoryPercentage: 0.78
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { right: 24 } },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        title: items => labels[items[0]?.dataIndex] || '',
+                        label: ctx => {
+                            const row = rows[ctx.dataIndex];
+                            return `${ctx.raw} puntos · ${row.weeksWon} victorias · ${row.podiums} podios`;
+                        }
+                    }
+                },
+                datalabels: {
+                    display: true,
+                    anchor: 'end',
+                    align: 'right',
+                    offset: 4,
+                    clamp: true,
+                    color: '#f5f5f5',
+                    font: { weight: '700', size: 11 },
+                    formatter: value => value.toLocaleString('es-ES')
+                }
+            },
+            scales: {
+                x: {
+                    beginAtZero: true,
+                    grace: '14%',
+                    ticks: { color: TICK, precision: 0 },
+                    grid: { color: GRID }
+                },
+                y: {
+                    ticks: {
+                        color: TICK,
+                        autoSkip: false,
+                        callback: value => {
+                            const label = String(labels[value] ?? '');
+                            return label.length > 30 ? `${label.slice(0, 27)}…` : label;
+                        }
+                    },
+                    grid: { display: false }
+                }
+            }
+        }
+    });
+}
+
 export function renderF1EvolutionChart(labels, series) {
+    const formattedLabels = labels.map(label => formatDate(label) || label);
     make('f1-evolution-chart', {
         type: 'line',
         data: {
-            labels: labels.map(label => formatDate(label) || label),
+            labels: formattedLabels,
             datasets: series.map((s, i) => ({
                 label: s.subtitle ? `${s.name} — ${s.subtitle}` : s.name,
                 data: s.data,
                 borderColor: COLORS[i % COLORS.length],
-                backgroundColor: COLORS[i % COLORS.length] + '33',
-                tension: 0.25,
-                pointRadius: 2,
-                borderWidth: 2
+                backgroundColor: COLORS[i % COLORS.length] + '22',
+                tension: 0.2,
+                pointRadius: ctx => ctx.dataIndex === s.data.length - 1 ? 3 : 0,
+                pointHoverRadius: 5,
+                pointHitRadius: 8,
+                borderWidth: i < 3 ? 2.5 : 1.75,
+                borderCapStyle: 'round'
             }))
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
             plugins: {
                 legend: {
                     position: 'bottom',
-                    labels: { color: TICK, boxWidth: 10 }
+                    labels: { color: TICK, padding: 16, boxWidth: 10 }
                 },
                 datalabels: false,
                 tooltip: {
-                    callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.raw} puntos` }
+                    callbacks: {
+                        title: items => formattedLabels[items[0]?.dataIndex] || '',
+                        label: ctx => `${ctx.dataset.label}: ${Number(ctx.raw).toLocaleString('es-ES')} puntos`
+                    }
                 }
             },
             scales: {
-                x: { ticks: { color: TICK }, grid: { display: false } },
-                y: { ticks: { color: TICK }, grid: { color: GRID }, title: { display: true, text: 'Puntos acumulados', color: TICK } }
+                x: {
+                    ticks: { color: TICK, autoSkip: true, maxTicksLimit: 12, maxRotation: 0 },
+                    grid: { display: false }
+                },
+                y: {
+                    beginAtZero: true,
+                    ticks: { color: TICK, precision: 0 },
+                    grid: { color: GRID },
+                    title: { display: true, text: 'Puntos acumulados', color: TICK }
+                }
             }
         }
     });

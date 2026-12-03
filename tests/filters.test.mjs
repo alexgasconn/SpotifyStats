@@ -11,7 +11,7 @@ const decode = value => value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').repl
 class Element {
     constructor(id) {
         this.id = id;
-        this.value = id.endsWith('-mode') ? 'include' : '';
+        this.value = id === 'cfg-afk-mode' ? 'balanced' : id === 'cfg-skip-mode' ? 'both' : id.endsWith('-mode') ? 'include' : '';
         this.options = [];
         this.listeners = new Map();
         this.classList = { add() { }, remove() { }, toggle() { return false; } };
@@ -166,7 +166,8 @@ test('global date filters reject reversed ranges without changing data', async (
 
 test('filter application rerenders only the active tab and preserves zero-valued settings', async () => {
     const app = await dashboard();
-    assert.equal(app.config().maxPlayMs, 15 * 60000);
+    assert.equal(app.config().excludeAfkLikeSessions, true);
+    assert.equal(app.config().afkDetectionMode, 'balanced');
     for (const key of Object.keys(app.renders)) app.renders[key] = 0;
     app.apply();
     assert.equal(app.renders.renderUI, 1);
@@ -175,12 +176,12 @@ test('filter application rerenders only the active tab and preserves zero-valued
     assert.equal(app.renders.renderExplorerTab || 0, 0);
 
     app.get('cfg-min-play').value = '0';
-    app.get('cfg-max-play').value = '20';
+    app.get('cfg-afk-mode').value = 'strong';
     app.get('cfg-f1-weight').value = '0';
     app.get('cfg-streak-gap').value = '2';
     await app.upload(history);
     assert.equal(app.config().minPlayMs, 0);
-    assert.equal(app.config().maxPlayMs, 20 * 60000);
+    assert.equal(app.config().afkDetectionMode, 'strong');
     assert.equal(app.config().f1MinutesWeight, 0);
     assert.equal(app.config().streakGapDays, 2);
 });
@@ -261,6 +262,7 @@ test('entity names round-trip special characters and remain escaped in exclusion
 test('country bars use a logarithmic X axis and preserve exact counts, including one play', () => {
     const configs = [];
     class Chart {
+        static defaults = { font: {}, plugins: { legend: { labels: {} }, tooltip: {} } };
         static register() { }
         constructor(canvas, config) { configs.push(config); }
         destroy() { }

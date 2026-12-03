@@ -145,19 +145,17 @@ test('Forecast import retains short plays without changing existing dashboard fi
     } finally { globalThis.JSZip = previous; }
 });
 
-test('configured maximum music play duration excludes AFK records but leaves podcasts intact', async () => {
+test('long music plays are retained and podcast inclusion remains unchanged', async () => {
     const previous = globalThis.JSZip;
     const raw = [
-        { ts: '2025-01-01T12:00:00Z', ms_played: 15 * 60000, master_metadata_track_name: 'At threshold', master_metadata_album_artist_name: 'Artist' },
-        { ts: '2025-01-01T12:01:00Z', ms_played: 16 * 60000, master_metadata_track_name: 'Too long', master_metadata_album_artist_name: 'Artist' },
+        { ts: '2025-01-01T12:00:00Z', ms_played: 25 * 60000, master_metadata_track_name: 'Long song', master_metadata_album_artist_name: 'Artist' },
         { ts: '2025-01-01T12:02:00Z', ms_played: 30 * 60000, episode_name: 'Episode', episode_show_name: 'Show' }
     ];
     globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => JSON.stringify(raw) }) }; } };
     try {
-        const dashboard = await processSpotifyZip({}, { minPlayMs: 0, maxPlayMs: 15 * 60000 });
-        assert.deepEqual(dashboard.map(entry => entry.trackName || entry.episodeName), ['At threshold', 'Episode']);
-        assert.deepEqual(getForecastData().map(entry => entry.trackName || entry.episodeName), ['At threshold', 'Episode']);
-        assert.equal(getConfig().maxPlayMs, 15 * 60000);
+        const dashboard = await processSpotifyZip({}, { minPlayMs: 0, excludeAfkLikeSessions: false });
+        assert.deepEqual(dashboard.map(entry => entry.trackName || entry.episodeName), ['Long song', 'Episode']);
+        assert.deepEqual(getForecastData().map(entry => entry.trackName || entry.episodeName), ['Long song', 'Episode']);
     } finally { globalThis.JSZip = previous; }
 });
 
@@ -409,7 +407,11 @@ test('entity request forces a rare artist into the simulation pool', () => {
 
 test('monthly chart uses bars with one category per month; cumulative stays a dashed forecast line', async () => {
     const previousChart = globalThis.Chart, previousLabels = globalThis.ChartDataLabels;
-    globalThis.Chart = { register() { } }; globalThis.ChartDataLabels = {};
+    globalThis.Chart = {
+        register() { },
+        defaults: { font: {}, plugins: { legend: { labels: {} }, tooltip: {} } }
+    };
+    globalThis.ChartDataLabels = {};
     try {
         const { forecastPlaysChartConfig } = await import('../js/charts.js');
         const fixture = playChartFixture();

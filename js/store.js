@@ -7,7 +7,6 @@ import { formatDate, formatDateTime } from './utils.js';
 
 const DEFAULT_CONFIG = Object.freeze({
     minPlayMs: 30000,
-    maxPlayMs: 900000,
     skipMode: 'both',
     skipThresholdMs: 30000,
     includePodcasts: true,
@@ -17,7 +16,8 @@ const DEFAULT_CONFIG = Object.freeze({
     streakGapDays: 1,
     f1MinutesWeight: 50,
     mergeTrackVersions: false,
-    excludeAfkLikeSessions: false,
+    excludeAfkLikeSessions: true,
+    afkDetectionMode: 'balanced',
 });
 
 // Config is set per-load and used by processEntry via closure
@@ -52,13 +52,15 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
         ...DEFAULT_CONFIG,
         ...config,
         minPlayMs: clampNumber(config.minPlayMs, 0, 86400000, DEFAULT_CONFIG.minPlayMs),
-        maxPlayMs: clampNumber(config.maxPlayMs, 60000, 86400000, DEFAULT_CONFIG.maxPlayMs),
         skipThresholdMs: clampNumber(config.skipThresholdMs, 0, 86400000, DEFAULT_CONFIG.skipThresholdMs),
         topN: clampNumber(config.topN, 1, 100, DEFAULT_CONFIG.topN),
         streakGapDays: clampNumber(config.streakGapDays, 1, 30, DEFAULT_CONFIG.streakGapDays),
         f1MinutesWeight: clampNumber(config.f1MinutesWeight, 0, 100, DEFAULT_CONFIG.f1MinutesWeight),
         skipMode: ['reason', 'time', 'both'].includes(config.skipMode) ? config.skipMode : DEFAULT_CONFIG.skipMode,
-        excludeAfkLikeSessions: config.excludeAfkLikeSessions === true
+        excludeAfkLikeSessions: config.excludeAfkLikeSessions !== false,
+        afkDetectionMode: ['light', 'balanced', 'strong'].includes(config.afkDetectionMode)
+            ? config.afkDetectionMode
+            : DEFAULT_CONFIG.afkDetectionMode
     };
 
     const report = (pct, msg) => {
@@ -128,7 +130,7 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
     }
 
     const forecastData = _cfg.excludeAfkLikeSessions
-        ? filterAfkLikeSessions(forecastEntries)
+        ? filterAfkLikeSessions(forecastEntries, _cfg.afkDetectionMode)
         : forecastEntries;
     const retainedEntries = _cfg.excludeAfkLikeSessions ? new Set(forecastData) : null;
     const filteredData = retainedEntries
@@ -187,7 +189,6 @@ function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
     if (!Number.isFinite(ts.getTime())) return null;
 
     const isPodcast = !!(entry.episode_name && entry.episode_show_name);
-    if (!isPodcast && msPlayed > _cfg.maxPlayMs) return null;
     if (isPodcast && !_cfg.includePodcasts) return null;
 
     const isOffline = !!(entry.offline);
@@ -2679,16 +2680,22 @@ export function calculateListeningSessions(data, gapMinutes = 30) {
     return sessions;
 }
 
-const AFK_MIN_SESSION_MINUTES = 45;
-const AFK_SCORE_THRESHOLD = 75;
+const AFK_MODE_PRESETS = Object.freeze({
+    light: { minSessionMinutes: 90, scoreThreshold: 82 },
+    balanced: { minSessionMinutes: 45, scoreThreshold: 75 },
+    strong: { minSessionMinutes: 30, scoreThreshold: 65 }
+});
 const AFK_CONTINUOUS_GAP_MS = 2 * 60 * 1000;
 
-export function filterAfkLikeSessions(data) {
+export function filterAfkLikeSessions(data, mode = 'balanced') {
     if (!data?.length) return data;
 
+    const preset = ['light', 'balanced', 'strong'].includes(mode)
+        ? AFK_MODE_PRESETS[mode]
+        : AFK_MODE_PRESETS.balanced;
     const excludedEntries = new Set();
     for (const session of calculateListeningSessions(data)) {
-        if (session.durationMin < AFK_MIN_SESSION_MINUTES || session.trackCount < 2) continue;
+        if (session.durationMin < preset.minSessionMinutes || session.trackCount < 3) continue;
 
         const skipRate = session.tracks.filter(track => track.skipped).length / session.trackCount;
         const artistCounts = new Map();
@@ -2714,7 +2721,7 @@ export function filterAfkLikeSessions(data) {
             0.15 * artistShare
         );
 
-        if (listeningInertiaScore >= AFK_SCORE_THRESHOLD) {
+        if (listeningInertiaScore >= preset.scoreThreshold) {
             for (const track of session.tracks) excludedEntries.add(track);
         }
     }
