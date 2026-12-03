@@ -2048,6 +2048,15 @@ button.overview-recent-card {
 .streak-row .sr-name {
     flex: 1;
     font-weight: 600;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.streak-current {
+    display: block;
+    color: var(--green);
+    font-size: 0.7rem;
+    font-weight: 700;
 }
 
 .streak-row .sr-val {

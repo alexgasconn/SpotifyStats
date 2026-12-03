@@ -867,7 +867,11 @@ export function calculateWeekdayHourMatrix(data) {
 //  STREAKS
 // ─────────────────────────────────────────────
 
-export function calculateListeningStreaks(data) {
+export function getLatestListeningDate(data) {
+    return data.reduce((latest, row) => !latest || row.date > latest ? row.date : latest, null);
+}
+
+export function calculateListeningStreaks(data, referenceDate = getLatestListeningDate(data)) {
     const dateSet = new Set(data.map(d => d.date));
     const dates = [...dateSet].sort();
     if (!dates.length) return { longest: 0, current: 0, longestStart: null, longestEnd: null };
@@ -892,27 +896,22 @@ export function calculateListeningStreaks(data) {
         }
     }
 
-    // Current streak
-    const today = formatLocalDate(new Date());
-    const gapDays = dateDiffDays(today, dates[dates.length - 1]);
-    const currentStreak = gapDays <= maxGap ? current : 0;
-
-    return { longest, longestStart, longestEnd, current: currentStreak };
+    return { longest, longestStart, longestEnd, current: dates[dates.length - 1] === referenceDate ? current : 0 };
 }
 
-export function calculateArtistDailyStreaks(data, topN = 15) {
-    return _calcItemStreaks(data, d => d.artistName, topN);
+export function calculateArtistDailyStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
+    return _calcItemStreaks(data, d => d.artistName, topN, referenceDate);
 }
 
-export function calculateTrackDailyStreaks(data, topN = 15) {
-    return _calcItemStreaks(data, d => d.trackName, topN);
+export function calculateTrackDailyStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
+    return _calcItemStreaks(data, d => d.trackName, topN, referenceDate);
 }
 
-export function calculateAlbumDailyStreaks(data, topN = 15) {
-    return _calcItemStreaks(data, d => d.albumName, topN);
+export function calculateAlbumDailyStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
+    return _calcItemStreaks(data, d => d.albumName, topN, referenceDate);
 }
 
-function _calcItemStreaks(data, keyFn, topN) {
+function _calcItemStreaks(data, keyFn, topN, referenceDate) {
     const datesByItem = {};
     data.forEach(d => {
         const k = keyFn(d);
@@ -935,16 +934,18 @@ function _calcItemStreaks(data, keyFn, topN) {
             const diff = i > 0 ? dateDiffDays(dates[i], dates[i - 1]) : 1;
             if (diff > maxGap && cur > 0) { cur = 1; tempStart = dates[i]; }
             else cur++;
-            if (cur > longest) { longest = cur; bestStart = tempStart; bestEnd = dates[i]; }
+            if (cur > longest || (cur === longest && dates[i] === referenceDate)) {
+                longest = cur; bestStart = tempStart; bestEnd = dates[i];
+            }
         }
-        if (longest > 1) result.push({ name: item, streak: longest, from: bestStart, to: bestEnd });
+        if (longest > 1) result.push({ name: item, streak: longest, from: bestStart, to: bestEnd, isCurrent: bestEnd === referenceDate });
     });
 
     return result.sort((a, b) => b.streak - a.streak).slice(0, topN);
 }
 
 // Longest GAP (consecutive listening days WITHOUT each item) for top items
-export function calculateItemGapStreaks(data, keyFn, topN = 15) {
+export function calculateItemGapStreaks(data, keyFn, topN = 15, referenceDate = getLatestListeningDate(data)) {
     if (!data.length) return [];
 
     // Build map: date -> Set of items
@@ -964,7 +965,7 @@ export function calculateItemGapStreaks(data, keyFn, topN = 15) {
     const result = [];
     topItems.forEach(item => {
         const activeDays = Object.keys(byDate).filter(date => byDate[date].has(item)).sort();
-        if (activeDays.length < 2) return;
+        if (!activeDays.length) return;
         let longest = 0;
         let bestStart = null;
         let bestEnd = null;
@@ -978,20 +979,26 @@ export function calculateItemGapStreaks(data, keyFn, topN = 15) {
                 bestEnd = new Date((secondDayNumber - 1) * 86400000).toISOString().slice(0, 10);
             }
         }
-        if (longest > 0) result.push({ name: item, gap: longest, from: bestStart, to: bestEnd });
+        const trailingGap = dateDiffDays(referenceDate, activeDays[activeDays.length - 1]);
+        if (trailingGap > 0 && trailingGap >= longest) {
+            longest = trailingGap;
+            bestStart = new Date((dateKeyToDayNumber(activeDays[activeDays.length - 1]) + 1) * 86400000).toISOString().slice(0, 10);
+            bestEnd = referenceDate;
+        }
+        if (longest > 0) result.push({ name: item, gap: longest, from: bestStart, to: bestEnd, isCurrent: bestEnd === referenceDate });
     });
 
     return result.sort((a, b) => b.gap - a.gap);
 }
 
-export function calculateArtistGapStreaks(data, topN = 15) {
-    return calculateItemGapStreaks(data, d => d.artistName, topN);
+export function calculateArtistGapStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
+    return calculateItemGapStreaks(data, d => d.artistName, topN, referenceDate);
 }
-export function calculateTrackGapStreaks(data, topN = 15) {
-    return calculateItemGapStreaks(data, d => d.trackName, topN);
+export function calculateTrackGapStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
+    return calculateItemGapStreaks(data, d => d.trackName, topN, referenceDate);
 }
-export function calculateAlbumGapStreaks(data, topN = 15) {
-    return calculateItemGapStreaks(data, d => d.albumName, topN);
+export function calculateAlbumGapStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
+    return calculateItemGapStreaks(data, d => d.albumName, topN, referenceDate);
 }
 
 export function calculateBestPeriods(data) {
@@ -1312,7 +1319,7 @@ export function calculateArtistComparison(data, artistA, artistB, options = {}) 
         });
         const bestMonth = Object.entries(monthMinutes).sort((a, b) => b[1] - a[1])[0] || null;
 
-        const streaks = calculateStreaksFromDateSet(activeDays);
+        const streaks = calculateListeningStreaks([...activeDays].map(date => ({ date })), getLatestListeningDate(data));
 
         const totalHourMinutes = hourMinutes.reduce((s, v) => s + v, 0) || 1;
         const hourPct = hourMinutes.map(v => +((v / totalHourMinutes) * 100).toFixed(2));
@@ -1718,37 +1725,6 @@ function quantilesFromSorted(sortedVals) {
         q75: q(0.75),
         q90: q(0.9)
     };
-}
-
-function calculateStreaksFromDateSet(dateSet) {
-    const dates = [...dateSet].sort();
-    if (!dates.length) return { longest: 0, current: 0 };
-
-    let longest = 1;
-    let currentRun = 1;
-    const maxGap = Math.max(1, _cfg.streakGapDays);
-
-    for (let i = 1; i < dates.length; i++) {
-        const diffDays = dateDiffDays(dates[i], dates[i - 1]);
-        if (diffDays <= maxGap) {
-            currentRun += 1;
-            if (currentRun > longest) longest = currentRun;
-        } else {
-            currentRun = 1;
-        }
-    }
-
-    let trailing = 1;
-    for (let i = dates.length - 1; i > 0; i--) {
-        const diffDays = dateDiffDays(dates[i], dates[i - 1]);
-        if (diffDays <= maxGap) trailing += 1;
-        else break;
-    }
-
-    const gap = dateDiffDays(formatLocalDate(new Date()), dates[dates.length - 1]);
-    const current = gap <= maxGap ? trailing : 0;
-
-    return { longest, current };
 }
 
 // ─────────────────────────────────────────────

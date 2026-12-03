@@ -10,13 +10,14 @@ export function renderStreaksTab() {
     const container = document.getElementById('streaks-content');
     if (!container) return;
 
-    const streaks = store.calculateListeningStreaks(data);
-    const artistStreaks = store.calculateArtistDailyStreaks(data);
-    const trackStreaks = store.calculateTrackDailyStreaks(data);
-    const albumStreaks = store.calculateAlbumDailyStreaks(data);
-    const artistGaps = store.calculateArtistGapStreaks(data);
-    const trackGaps = store.calculateTrackGapStreaks(data);
-    const albumGaps = store.calculateAlbumGapStreaks(data);
+    const referenceDate = store.getLatestListeningDate(window.spotifyData.full);
+    const streaks = store.calculateListeningStreaks(data, referenceDate);
+    const artistStreaks = store.calculateArtistDailyStreaks(data, 15, referenceDate);
+    const trackStreaks = store.calculateTrackDailyStreaks(data, 15, referenceDate);
+    const albumStreaks = store.calculateAlbumDailyStreaks(data, 15, referenceDate);
+    const artistGaps = store.calculateArtistGapStreaks(data, 15, referenceDate);
+    const trackGaps = store.calculateTrackGapStreaks(data, 15, referenceDate);
+    const albumGaps = store.calculateAlbumGapStreaks(data, 15, referenceDate);
     const best = store.calculateBestPeriods(data);
     const calData = store.buildCalendarData(data);
 
@@ -26,7 +27,7 @@ export function renderStreaksTab() {
     const heroHtml = `
         <div class="streaks-hero">
             <div class="streak-card"><div class="sc-icon">🔥</div><div class="sc-value">${streaks.longest}</div><div class="sc-label">Longest Streak</div><div class="sc-dates">${formatDate(streaks.longestStart)} → ${formatDate(streaks.longestEnd)}</div></div>
-            <div class="streak-card"><div class="sc-icon">⚡</div><div class="sc-value">${streaks.current}</div><div class="sc-label">Current Streak</div><div class="sc-dates">${streaks.current > 0 ? 'Keep it up!' : 'Start today!'}</div></div>
+            <div class="streak-card"><div class="sc-icon">⚡</div><div class="sc-value">${streaks.current}</div><div class="sc-label">Current Streak</div><div class="sc-dates">As of ${referenceDate ? formatDate(referenceDate) : 'no imported data'}</div></div>
             <div class="streak-card"><div class="sc-icon">🗓</div><div class="sc-value">${best.bestDay ? best.bestDay.minutes : 0}</div><div class="sc-label">Best Day (min)</div><div class="sc-dates">${best.bestDay ? formatDate(best.bestDay.date) : '—'}</div></div>
             <div class="streak-card"><div class="sc-icon">📅</div><div class="sc-value">${best.bestWeek ? best.bestWeek.minutes : 0}</div><div class="sc-label">Best Week (min)</div><div class="sc-dates">${best.bestWeek ? formatDate(best.bestWeek.date) : '—'}</div></div>
             <div class="streak-card"><div class="sc-icon">🌟</div><div class="sc-value">${best.bestMonth ? best.bestMonth.minutes : 0}</div><div class="sc-label">Best Month (min)</div><div class="sc-dates">${best.bestMonth ? formatDate(best.bestMonth.date) : '—'}</div></div>
@@ -39,13 +40,14 @@ export function renderStreaksTab() {
         return items.slice(0, 15).map((a, i) => `
             <div class="streak-row">
                 <span class="sr-rank">${i + 1}</span>
-                <span class="sr-name">${esc(a.name || a.artist)}</span>
+                <span class="sr-name">${esc(a.name || a.artist)}${a.isCurrent ? '<span class="streak-current">Ongoing</span>' : ''}</span>
                 <span class="sr-val">${a[valKey]} ${unit}</span>
                 <span class="sr-dates" style="font-size:0.7rem;color:var(--text-muted)">${formatDate(a.from)} → ${formatDate(a.to)}</span>
             </div>`).join('');
     }
 
     const streakListHtml = `
+        <p class="insight-desc">Records within dashboard filters. Ongoing means the record ends on the latest imported day (${referenceDate ? formatDate(referenceDate) : 'no data'}), not today. Listening streaks allow a maximum ${store.getConfig().streakGapDays}-day gap between active dates.</p>
         <div class="streak-list-grid">
             <div class="streak-list-card"><h4>🎤 Artist Streaks (consecutive days)</h4>${streakRows(artistStreaks, 'streak', 'days')}</div>
             <div class="streak-list-card"><h4>🎵 Track Streaks (consecutive days)</h4>${streakRows(trackStreaks, 'streak', 'days')}</div>
@@ -54,7 +56,7 @@ export function renderStreaksTab() {
 
     const gapListHtml = `
         <h3 style="margin-top:2rem">Longest absences (top listened items)</h3>
-        <p style="color:var(--text-muted);font-size:0.82rem;margin-bottom:1rem">Longest gap of consecutive days without listening to each of your most played artists, tracks and albums.</p>
+        <p style="color:var(--text-muted);font-size:0.82rem;margin-bottom:1rem">Longest calendar-day absence after first listening, including ongoing absences through the latest imported day. Based on listening within dashboard filters.</p>
         <div class="streak-list-grid">
             <div class="streak-list-card"><h4>🎤 Artist – Longest absence</h4>${streakRows(artistGaps, 'gap', 'days')}</div>
             <div class="streak-list-card"><h4>🎵 Track – Longest absence</h4>${streakRows(trackGaps, 'gap', 'days')}</div>
