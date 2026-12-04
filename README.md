@@ -449,12 +449,14 @@ Filtered music events and sessionized sequence data.
 - score weight slider (minutes vs plays)
 - standings table with sortable columns
 - week-by-week top-10 inspection
+- one-week #1s: participants whose only weekly top-10 appearance across the full import was at #1, with the week shown
 - evolution charts (monthly/weekly cumulative)
 - all-time records and yearly podium table
 
 ### Data used
 
 Filtered music events grouped weekly.
+The one-week #1 list instead uses the full imported music history across all seasons, regardless of dashboard filters or the selected season. It uses the current mode and score weight; the latest week's eligible winner is included even though no later weeks have been observed.
 
 ### Transformations and scoring
 

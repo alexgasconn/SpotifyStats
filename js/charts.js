@@ -350,7 +350,7 @@ export function renderF1StandingsChart(rows) {
         data: {
             labels,
             datasets: [{
-                label: 'Puntos',
+                label: 'Points',
                 data: rows.map(row => row.points),
                 backgroundColor: rows.map((_, index) => medals[index] || COLORS[index % COLORS.length]),
                 borderRadius: 5,
@@ -371,7 +371,7 @@ export function renderF1StandingsChart(rows) {
                         title: items => labels[items[0]?.dataIndex] || '',
                         label: ctx => {
                             const row = rows[ctx.dataIndex];
-                            return `${ctx.raw} puntos · ${row.weeksWon} victorias · ${row.podiums} podios`;
+                            return `${ctx.raw} points · ${row.weeksWon} wins · ${row.podiums} podiums`;
                         }
                     }
                 },
@@ -383,7 +383,7 @@ export function renderF1StandingsChart(rows) {
                     clamp: true,
                     color: '#f5f5f5',
                     font: { weight: '700', size: 11 },
-                    formatter: value => value.toLocaleString('es-ES')
+                    formatter: value => value.toLocaleString('en-US')
                 }
             },
             scales: {
@@ -441,7 +441,7 @@ export function renderF1EvolutionChart(labels, series) {
                 tooltip: {
                     callbacks: {
                         title: items => formattedLabels[items[0]?.dataIndex] || '',
-                        label: ctx => `${ctx.dataset.label}: ${Number(ctx.raw).toLocaleString('es-ES')} puntos`
+                        label: ctx => `${ctx.dataset.label}: ${Number(ctx.raw).toLocaleString('en-US')} points`
                     }
                 }
             },
@@ -454,7 +454,7 @@ export function renderF1EvolutionChart(labels, series) {
                     beginAtZero: true,
                     ticks: { color: TICK, precision: 0 },
                     grid: { color: GRID },
-                    title: { display: true, text: 'Puntos acumulados', color: TICK }
+                    title: { display: true, text: 'Cumulative points', color: TICK }
                 }
             }
         }

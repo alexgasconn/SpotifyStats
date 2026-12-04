@@ -2087,6 +2087,16 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
         .filter(r => r.top5Finishes > 0)
         .sort((a, b) => b.totalPoints - a.totalPoints);
 
+    const top10Appearances = new Map();
+    const oneWeekWinners = new Map();
+    Object.values(weeklyByYear).flat().forEach(week => {
+        week.topWeek.forEach(row => top10Appearances.set(row.key, (top10Appearances.get(row.key) || 0) + 1));
+        const winner = week.topWeek[0];
+        if (winner) {
+            oneWeekWinners.set(winner.key, { ...winner, weekStart: week.weekStart });
+        }
+    });
+
     return {
         mode,
         years,
@@ -2095,18 +2105,19 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
         weekly: selectedWeekly,
         evolution: {
             month: {
-                labels: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
+                labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
                 series: evolutionSeries
             },
             week: {
-                labels: weekLabels.map(label => label.replace('W', 'S')),
+                labels: weekLabels,
                 series: evolutionWeekSeries
             }
         },
         winners,
         yearlyTop3,
         yearlyTop5,
-        allTimeList
+        allTimeList,
+        oneWeekWinners: [...oneWeekWinners.values()].filter(row => top10Appearances.get(row.key) === 1).reverse()
     };
 }
 
