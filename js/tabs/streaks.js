@@ -4,6 +4,9 @@ import * as store from '../store.js';
 import { esc, formatDate } from '../utils.js';
 
 let calendarYear = null; // null = all years
+let streakPeriod = 'day';
+let ongoingOnly = false;
+let itemLimit = 15;
 
 export function renderStreaksTab() {
     const data = window.spotifyData.filtered;
@@ -11,23 +14,35 @@ export function renderStreaksTab() {
     if (!container) return;
 
     const referenceDate = store.getLatestListeningDate(window.spotifyData.full);
-    const streaks = store.calculateListeningStreaks(data, referenceDate);
-    const artistStreaks = store.calculateArtistDailyStreaks(data, 15, referenceDate);
-    const trackStreaks = store.calculateTrackDailyStreaks(data, 15, referenceDate);
-    const albumStreaks = store.calculateAlbumDailyStreaks(data, 15, referenceDate);
-    const artistGaps = store.calculateArtistGapStreaks(data, 15, referenceDate);
-    const trackGaps = store.calculateTrackGapStreaks(data, 15, referenceDate);
-    const albumGaps = store.calculateAlbumGapStreaks(data, 15, referenceDate);
+    const streaks = store.calculateListeningStreaks(data, referenceDate, streakPeriod);
+    const options = { period: streakPeriod, currentOnly: ongoingOnly };
+    const artistStreaks = store.calculateArtistDailyStreaks(data, itemLimit, referenceDate, options);
+    const trackStreaks = store.calculateTrackDailyStreaks(data, itemLimit, referenceDate, options);
+    const albumStreaks = store.calculateAlbumDailyStreaks(data, itemLimit, referenceDate, options);
+    const artistGaps = store.calculateArtistGapStreaks(data, itemLimit, referenceDate, options);
+    const trackGaps = store.calculateTrackGapStreaks(data, itemLimit, referenceDate, options);
+    const albumGaps = store.calculateAlbumGapStreaks(data, itemLimit, referenceDate, options);
     const best = store.calculateBestPeriods(data);
     const calData = store.buildCalendarData(data);
 
     // Compute milestones
-    const milestonesHtml = buildMilestones(streaks, best, data);
+    const milestonesHtml = buildMilestones(streakPeriod === 'day' ? streaks : store.calculateListeningStreaks(data, referenceDate), best, data);
+
+    const unit = streakPeriod === 'day' ? 'days' : 'weeks';
+    const controlsHtml = `<div class="streak-controls">
+        <label for="streak-period">Streak period
+            <select id="streak-period"><option value="day"${streakPeriod === 'day' ? ' selected' : ''}>Daily</option><option value="week"${streakPeriod === 'week' ? ' selected' : ''}>Weekly</option></select>
+        </label>
+        <label for="streak-limit">Items per list
+            <input id="streak-limit" type="number" min="1" step="1" value="${itemLimit}">
+        </label>
+        <button type="button" class="secondary-btn" id="streak-ongoing" aria-pressed="${ongoingOnly}">${ongoingOnly ? 'Showing ongoing only' : 'Show ongoing only'}</button>
+    </div>`;
 
     const heroHtml = `
         <div class="streaks-hero">
-            <div class="streak-card"><div class="sc-icon">🔥</div><div class="sc-value">${streaks.longest}</div><div class="sc-label">Longest Streak</div><div class="sc-dates">${formatDate(streaks.longestStart)} → ${formatDate(streaks.longestEnd)}</div></div>
-            <div class="streak-card"><div class="sc-icon">⚡</div><div class="sc-value">${streaks.current}</div><div class="sc-label">Current Streak</div><div class="sc-dates">As of ${referenceDate ? formatDate(referenceDate) : 'no imported data'}</div></div>
+            <div class="streak-card"><div class="sc-icon">🔥</div><div class="sc-value">${streaks.longest}</div><div class="sc-label">Longest Streak${streakPeriod === 'week' ? ' (weeks)' : ''}</div><div class="sc-dates">${formatDate(streaks.longestStart)} → ${formatDate(streaks.longestEnd)}</div></div>
+            <div class="streak-card"><div class="sc-icon">⚡</div><div class="sc-value">${streaks.current}</div><div class="sc-label">Current Streak${streakPeriod === 'week' ? ' (weeks)' : ''}</div><div class="sc-dates">As of ${referenceDate ? formatDate(referenceDate) : 'no imported data'}</div></div>
             <div class="streak-card"><div class="sc-icon">🗓</div><div class="sc-value">${best.bestDay ? best.bestDay.minutes : 0}</div><div class="sc-label">Best Day (min)</div><div class="sc-dates">${best.bestDay ? formatDate(best.bestDay.date) : '—'}</div></div>
             <div class="streak-card"><div class="sc-icon">📅</div><div class="sc-value">${best.bestWeek ? best.bestWeek.minutes : 0}</div><div class="sc-label">Best Week (min)</div><div class="sc-dates">${best.bestWeek ? formatDate(best.bestWeek.date) : '—'}</div></div>
             <div class="streak-card"><div class="sc-icon">🌟</div><div class="sc-value">${best.bestMonth ? best.bestMonth.minutes : 0}</div><div class="sc-label">Best Month (min)</div><div class="sc-dates">${best.bestMonth ? formatDate(best.bestMonth.date) : '—'}</div></div>
@@ -37,33 +52,52 @@ export function renderStreaksTab() {
     const calHtml = buildCalendarHeatmap(calData);
 
     function streakRows(items, valKey, unit) {
-        return items.slice(0, 15).map((a, i) => `
+        return items.map((a, i) => `
             <div class="streak-row">
                 <span class="sr-rank">${i + 1}</span>
                 <span class="sr-name">${esc(a.name || a.artist)}${a.isCurrent ? '<span class="streak-current">Ongoing</span>' : ''}</span>
                 <span class="sr-val">${a[valKey]} ${unit}</span>
                 <span class="sr-dates" style="font-size:0.7rem;color:var(--text-muted)">${formatDate(a.from)} → ${formatDate(a.to)}</span>
-            </div>`).join('');
+            </div>`).join('') || '<p class="streak-empty">No matching records.</p>';
     }
 
     const streakListHtml = `
-        <p class="insight-desc">Records within dashboard filters. Ongoing means the record ends on the latest imported day (${referenceDate ? formatDate(referenceDate) : 'no data'}), not today. Listening streaks allow a maximum ${store.getConfig().streakGapDays}-day gap between active dates.</p>
+        <p class="insight-desc">${ongoingOnly ? 'Current streaks' : 'Longest records'} within dashboard filters. ${streakPeriod === 'day' ? `Ongoing means active on the latest imported day (${referenceDate ? formatDate(referenceDate) : 'no data'}), not today. Daily streaks allow a maximum ${store.getConfig().streakGapDays}-day gap between active dates.` : `Weeks run Monday to Sunday; ongoing means active in the week of the latest imported day (${referenceDate ? formatDate(referenceDate) : 'no data'}). Consecutive weeks each require at least one play.`}</p>
         <div class="streak-list-grid">
-            <div class="streak-list-card"><h4>🎤 Artist Streaks (consecutive days)</h4>${streakRows(artistStreaks, 'streak', 'days')}</div>
-            <div class="streak-list-card"><h4>🎵 Track Streaks (consecutive days)</h4>${streakRows(trackStreaks, 'streak', 'days')}</div>
-            <div class="streak-list-card"><h4>💿 Album Streaks (consecutive days)</h4>${streakRows(albumStreaks, 'streak', 'days')}</div>
+            <div class="streak-list-card"><h4>🎤 Artist Streaks (active ${unit})</h4>${streakRows(artistStreaks, 'streak', unit)}</div>
+            <div class="streak-list-card"><h4>🎵 Track Streaks (active ${unit})</h4>${streakRows(trackStreaks, 'streak', unit)}</div>
+            <div class="streak-list-card"><h4>💿 Album Streaks (active ${unit})</h4>${streakRows(albumStreaks, 'streak', unit)}</div>
         </div>`;
 
     const gapListHtml = `
-        <h3 style="margin-top:2rem">Longest absences (top listened items)</h3>
-        <p style="color:var(--text-muted);font-size:0.82rem;margin-bottom:1rem">Longest calendar-day absence after first listening, including ongoing absences through the latest imported day. Based on listening within dashboard filters.</p>
+        <h3 style="margin-top:2rem">${ongoingOnly ? 'Ongoing absences' : 'Longest absences'} (top listened items)</h3>
+        <p style="color:var(--text-muted);font-size:0.82rem;margin-bottom:1rem">${ongoingOnly ? 'Current' : 'Longest'} calendar-day absences after first listening, through the latest imported day when ongoing. Based on listening within dashboard filters; absences always use days.</p>
         <div class="streak-list-grid">
-            <div class="streak-list-card"><h4>🎤 Artist – Longest absence</h4>${streakRows(artistGaps, 'gap', 'days')}</div>
-            <div class="streak-list-card"><h4>🎵 Track – Longest absence</h4>${streakRows(trackGaps, 'gap', 'days')}</div>
-            <div class="streak-list-card"><h4>💿 Album – Longest absence</h4>${streakRows(albumGaps, 'gap', 'days')}</div>
+            <div class="streak-list-card"><h4>🎤 Artist – ${ongoingOnly ? 'Ongoing' : 'Longest'} absence</h4>${streakRows(artistGaps, 'gap', 'days')}</div>
+            <div class="streak-list-card"><h4>🎵 Track – ${ongoingOnly ? 'Ongoing' : 'Longest'} absence</h4>${streakRows(trackGaps, 'gap', 'days')}</div>
+            <div class="streak-list-card"><h4>💿 Album – ${ongoingOnly ? 'Ongoing' : 'Longest'} absence</h4>${streakRows(albumGaps, 'gap', 'days')}</div>
         </div>`;
 
-    container.innerHTML = heroHtml + milestonesHtml + calHtml + streakListHtml + gapListHtml;
+    container.innerHTML = controlsHtml + heroHtml + milestonesHtml + calHtml + streakListHtml + gapListHtml;
+
+    container.querySelector?.('#streak-period')?.addEventListener('change', event => {
+        streakPeriod = event.target.value;
+        renderStreaksTab();
+        container.querySelector?.('#streak-period')?.focus?.();
+    });
+    container.querySelector?.('#streak-ongoing')?.addEventListener('click', () => {
+        ongoingOnly = !ongoingOnly;
+        renderStreaksTab();
+        container.querySelector?.('#streak-ongoing')?.focus?.();
+    });
+    container.querySelector?.('#streak-limit')?.addEventListener('change', event => {
+        const value = Number(event.target.value);
+        const valid = Number.isSafeInteger(value) && value >= 1;
+        event.target.setCustomValidity(valid ? '' : 'Enter a positive whole number.');
+        if (!valid) { event.target.reportValidity(); return; }
+        itemLimit = value;
+        renderStreaksTab();
+    });
 
     // Wire calendar year nav
     container.querySelectorAll('.cal-year-btn').forEach(btn => {

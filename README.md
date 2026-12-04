@@ -378,11 +378,12 @@ Filtered full dataset (music + podcast where relevant to generic dimensions).
 - milestone badges
 - calendar heatmap with year selector
 - top streaks and longest absence lists for artists/tracks/albums
-- **Ongoing** badges identify records ending on the last imported day, never the computer's current date. Current Streak uses the same reference.
+- Choose daily (default) or Monday-Sunday weekly streaks, the number of items per list (default 15), and whether to show only ongoing streaks and absences.
+- **Ongoing** badges use the last imported day, or its week for weekly streaks, never the computer's current date. Ongoing-only mode shows the current streak even when an older record was longer. Absences always use calendar days.
 
 ### Data used
 
-Filtered dataset and date-level calendar aggregates. The Streaks tab uses the full import's latest date as its reference even when filters end earlier. Absences include trailing days after the last play (also for items played only once), but never days before first listening. When equal records exist, the ongoing one is preferred.
+Filtered dataset and date-level calendar aggregates. The Streaks tab uses the full import's latest date as its reference even when filters end earlier. Weekly streaks require at least one listen in each consecutive week; the configured streak gap applies to daily streaks only. Absences include trailing days after the last play (also for items played only once), but never days before first listening. When equal records exist, the ongoing one is preferred.
 
 ### Transformations
 

@@ -1882,6 +1882,49 @@ button.overview-recent-card {
 }
 
 /* ── STREAKS ── */
+.streak-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.streak-controls label {
+    display: grid;
+    gap: 0.35rem;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
+
+.streak-controls input,
+.streak-controls select {
+    width: 9rem;
+    padding: 0.6rem 0.8rem;
+    background: var(--gray);
+    color: var(--text);
+    border: 1px solid rgba(29, 185, 84, 0.3);
+    border-radius: var(--radius);
+    font-size: 0.9rem;
+}
+
+.streak-controls input:focus,
+.streak-controls select:focus {
+    outline: none;
+    border-color: var(--green);
+    box-shadow: 0 0 0 2px rgba(29, 185, 84, 0.2);
+}
+
+.streak-controls button[aria-pressed="true"] {
+    border-color: var(--green);
+    color: var(--green);
+}
+
+.streak-empty {
+    color: var(--text-muted);
+    font-size: 0.82rem;
+}
+
 .streaks-hero {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

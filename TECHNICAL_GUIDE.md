@@ -173,6 +173,8 @@ Top items supports scoring by plays, minutes, and F1 points.
 - calculateAlbumGapStreaks(data, topN)
 - calculateBestPeriods(data)
 
+The Streaks tab defaults to daily records and 15 items per list. Its controls switch to Monday-Sunday weekly streaks, set the list limit, or show only current streaks and absences. A weekly streak requires listening in consecutive calendar weeks; the configured day-gap applies only to daily streaks. Ongoing status is anchored to the latest imported day or its week, even when dashboard filters exclude that date. Ongoing mode displays the current run rather than the historical record and applies the limit after filtering. Absences are always measured in calendar days.
+
 ### 5.5 Behavioral and sequence analytics
 
 - calculateDeepInsights(data)
