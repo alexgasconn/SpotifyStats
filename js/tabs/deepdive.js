@@ -5,6 +5,11 @@ import { esc, escAttr, formatDate } from '../utils.js';
 import { openDetail } from '../detail.js';
 
 let chainType = 'track';
+let loyaltyMetric = 'plays';
+let loyaltyMinimum = 0;
+let treeType = 'track';
+let treeSearch = '';
+let treeRoot = '';
 const openSections = new Set();
 
 function detailButton(name, type, artist, content) {
@@ -41,7 +46,7 @@ export function renderDeepDiveTab() {
         return;
     }
 
-    const ins = store.calculateDeepInsights(music);
+    const ins = store.calculateDeepInsights(music, { metric: loyaltyMetric, minimum: loyaltyMinimum });
     const chains = store.calculateListeningChains(music);
     const sessions = chains.sessions;
     const dates = music.map(row => row.date).sort();
@@ -65,8 +70,15 @@ export function renderDeepDiveTab() {
     const snapshot = card('Session snapshot', 'Music plays are grouped when consecutive timestamps are at most 30 minutes apart. Minutes are actual listening time, not elapsed session length.',
         `<div class="session-stats-grid">${sessionStats.map(([label, value]) => `<div class="session-stat"><div class="ss-val">${value}</div><div class="ss-label">${label}</div></div>`).join('')}</div>`);
 
-    const loyalty = card('Artists across the years', 'Distinct recorded years with listening; not necessarily consecutive years.',
-        rankedList(ins.loyalArtists, item => ({ name: item.artist, type: 'artist', value: `${item.years} years`, note: item.yearList.join(', ') })));
+    const loyalty = card('Artists across the years', 'Distinct recorded years meeting the minimum per artist; not necessarily consecutive years.',
+        `<div class="deepdive-loyalty-controls">
+            <label for="deepdive-loyalty-metric">Minimum per year
+                <select id="deepdive-loyalty-metric" class="mini-select"><option value="plays"${loyaltyMetric === 'plays' ? ' selected' : ''}>Plays</option><option value="minutes"${loyaltyMetric === 'minutes' ? ' selected' : ''}>Minutes</option></select>
+            </label>
+            <label for="deepdive-loyalty-minimum">Amount
+                <input id="deepdive-loyalty-minimum" type="number" min="0" step="any" value="${loyaltyMinimum}">
+            </label>
+        </div><div id="deepdive-loyalty-list">${buildLoyaltyList(ins.loyalArtists)}</div>`);
     const repeats = card('On repeat', 'Songs played at least 3 times on the same calendar day. Each row is a song-day.',
         rankedList(ins.replayKings, item => ({ name: item.track, artist: item.artist, type: 'track', value: `${item.count} plays`, note: formatDate(item.date) })));
     const skipped = card('Frequently skipped', 'At least 10 plays and 50% marked skipped. This is the recorded skip flag, not an estimate of song completion.',
@@ -82,6 +94,16 @@ export function renderDeepDiveTab() {
         <div class="deepdive-heading"><h2>Deep Dive</h2><p class="insight-desc">Music within your current filters · ${music.length.toLocaleString()} plays · ${formatDate(dates[0])} - ${formatDate(dates[dates.length - 1])}. Open a song or artist for its full-history detail.</p></div>
         <div class="deepdive-grid">${rhythm}${snapshot}</div>
         <section class="deepdive-section"><h3>Songs &amp; artists</h3><p class="insight-desc">Long-term listening, daily repeats and skip patterns.</p><div class="deepdive-grid">${loyalty}${repeats}${skipped}</div>
+            <section class="insight-card deepdive-tree-panel"><h4>Transition tree</h4>
+                <p class="insight-desc">Explore up to 3 consecutive changes in filtered music within sessions (consecutive plays no more than 30 minutes apart). Each branch shows its share of observed outgoing changes after that exact path; session endings, missing items and immediate repeats are excluded. Only the 5 most frequent branches per node are shown, but percentages include all outgoing changes. Artists use Spotify's recorded credit.</p>
+                <div class="deepdive-tree-controls">
+                    <label for="deepdive-tree-type">Item type<select id="deepdive-tree-type" class="mini-select">${[['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums']].map(([value, label]) => `<option value="${value}"${treeType === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+                    <label for="deepdive-tree-search">Search starting item<input id="deepdive-tree-search" type="search" value="${escAttr(treeSearch)}" placeholder="Search by name or artist"></label>
+                    <label for="deepdive-tree-root">Starting item<select id="deepdive-tree-root" class="mini-select"></select></label>
+                </div>
+                <p id="deepdive-tree-options-note" class="insight-desc"></p>
+                <div id="deepdive-tree" aria-live="polite"></div>
+            </section>
             ${disclosure('deepdive-short-listens', 'Frequent short listens', 'A separate listening pattern, not a favourites ranking.', shortListens)}
         </section>
         <section class="deepdive-section"><h3>What comes next?</h3><p class="insight-desc">Changes between consecutive music plays within the same 30-minute session window. Repeats of the same item are excluded. Percentages describe each source item's outgoing changes, not all listening; an album change does not imply album completion.</p>
@@ -97,6 +119,76 @@ export function renderDeepDiveTab() {
         }));
     }
     bindDetails(container);
+    const loyaltyInput = container.querySelector('#deepdive-loyalty-minimum');
+    const loyaltySelect = container.querySelector('#deepdive-loyalty-metric');
+    function updateLoyalty() {
+        const minimum = Number(loyaltyInput.value);
+        const valid = loyaltyInput.value.trim() !== '' && Number.isFinite(minimum) && minimum >= 0
+            && (loyaltySelect.value !== 'plays' || Number.isInteger(minimum));
+        loyaltyInput.setCustomValidity(valid ? '' : 'Enter a non-negative number of minutes or a whole number of plays.');
+        if (!valid) { loyaltyInput.reportValidity(); return; }
+        loyaltyMetric = loyaltySelect.value;
+        loyaltyMinimum = minimum;
+        const list = container.querySelector('#deepdive-loyalty-list');
+        list.innerHTML = buildLoyaltyList(store.calculateArtistYearLoyalty(music, { metric: loyaltyMetric, minimum: loyaltyMinimum }));
+        bindDetails(list);
+    }
+    loyaltyInput.addEventListener('change', updateLoyalty);
+    loyaltySelect.addEventListener('change', updateLoyalty);
+
+    const treeTypeSelect = container.querySelector('#deepdive-tree-type');
+    const treeSearchInput = container.querySelector('#deepdive-tree-search');
+    const treeRootSelect = container.querySelector('#deepdive-tree-root');
+    const treeContainer = container.querySelector('#deepdive-tree');
+    let treeItems = [];
+    function updateTreeItems() {
+        const items = new Map();
+        sessions.forEach(session => session.tracks.forEach(row => {
+            const entity = store.getTransitionEntity(row, treeType);
+            if (!entity) return;
+            if (!items.has(entity.key)) items.set(entity.key, { ...entity, plays: 0 });
+            items.get(entity.key).plays++;
+        }));
+        treeItems = [...items.values()].sort((a, b) => b.plays - a.plays || a.name.localeCompare(b.name) || a.artist.localeCompare(b.artist));
+    }
+    function renderTree() {
+        const root = treeItems.find(item => item.key === treeRoot);
+        treeContainer.innerHTML = root
+            ? buildTransitionTree(root, store.calculateTransitionTree(sessions, treeType, root.key), treeType)
+            : '<p class="insight-desc">Choose a starting item to explore its transitions.</p>';
+        bindDetails(treeContainer);
+    }
+    function updateTreeOptions() {
+        const query = treeSearch.trim().toLocaleLowerCase();
+        const matches = treeItems.filter(item => `${item.name} ${item.artist}`.toLocaleLowerCase().includes(query));
+        const visible = matches.slice(0, 100);
+        const selected = matches.find(item => item.key === treeRoot);
+        if (selected && !visible.includes(selected)) visible.push(selected);
+        if (!selected) treeRoot = '';
+        treeRootSelect.innerHTML = `<option value="">Choose an item</option>${visible.map(item => `<option value="${escAttr(item.key)}">${esc(item.name)}${item.artist ? ` — ${esc(item.artist)}` : ''} (${item.plays})</option>`).join('')}`;
+        treeRootSelect.value = treeRoot;
+        container.querySelector('#deepdive-tree-options-note').textContent = matches.length > 100
+            ? `Showing the first 100 of ${matches.length.toLocaleString()} matches. Refine the search to find other items.`
+            : `${matches.length.toLocaleString()} matching items.`;
+        renderTree();
+    }
+    treeTypeSelect.addEventListener('change', event => {
+        treeType = event.target.value;
+        treeRoot = '';
+        updateTreeItems();
+        updateTreeOptions();
+    });
+    treeSearchInput.addEventListener('input', event => {
+        treeSearch = event.target.value;
+        updateTreeOptions();
+    });
+    treeRootSelect.addEventListener('change', event => {
+        treeRoot = event.target.value;
+        renderTree();
+    });
+    updateTreeItems();
+    updateTreeOptions();
+
     container.querySelector('#deepdive-chain-type').addEventListener('change', event => {
         chainType = event.target.value;
         const list = container.querySelector('#deepdive-chains');
@@ -107,6 +199,23 @@ export function renderDeepDiveTab() {
         if (details.open) openSections.add(details.id);
         else openSections.delete(details.id);
     }));
+}
+
+function buildLoyaltyList(items) {
+    return rankedList(items, item => ({ name: item.artist, type: 'artist', value: `${item.years} years`, note: item.yearList.join(', ') }));
+}
+
+function buildTransitionTree(root, tree, type) {
+    const label = entity => `<span>${esc(entity.name)}</span>${entity.artist ? `<small>${esc(entity.artist)}</small>` : ''}`;
+    function branches(node) {
+        if (!node.children.length) return '';
+        return `<ul>${node.children.map(child => `<li>
+            <div class="deepdive-tree-node">${detailButton(child.name, type, child.artist, label(child))}
+                <span class="deepdive-tree-stats">${child.pct}% · ${child.count} ${child.count === 1 ? 'change' : 'changes'}</span></div>
+            ${branches(child)}
+        </li>`).join('')}</ul>`;
+    }
+    return `<div class="deepdive-tree-root">${detailButton(root.name, type, root.artist, label(root))}</div>${tree.children.length ? `<div class="deepdive-tree-branches">${branches(tree)}</div>` : '<p class="insight-desc">No qualifying next changes for this item within the current filters.</p>'}`;
 }
 
 function buildChainList(chains, type) {

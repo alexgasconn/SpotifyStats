@@ -1104,7 +1104,31 @@ export function buildCalendarData(data) {
 //  DEEP DIVE INSIGHTS
 // ─────────────────────────────────────────────
 
-export function calculateDeepInsights(data) {
+export function calculateArtistYearLoyalty(data, { metric = 'plays', minimum = 0 } = {}) {
+    if (!['plays', 'minutes'].includes(metric)) throw new Error(`Unsupported artist threshold metric: ${metric}`);
+    if (!Number.isFinite(minimum) || minimum < 0) throw new Error('Artist threshold must be a non-negative number.');
+    const artistYears = new Map();
+    data.filter(d => !d.isPodcast && d.trackName).forEach(d => {
+        getArtistNames(d).forEach(artist => {
+            if (!artistYears.has(artist)) artistYears.set(artist, new Map());
+            const years = artistYears.get(artist);
+            const totals = years.get(d.year) || { plays: 0, minutes: 0 };
+            totals.plays++;
+            totals.minutes += d.durationMin;
+            years.set(d.year, totals);
+        });
+    });
+    return [...artistYears]
+        .map(([artist, years]) => {
+            const yearList = [...years].filter(([, totals]) => totals[metric] >= minimum).map(([year]) => year).sort();
+            return { artist, years: yearList.length, yearList };
+        })
+        .filter(row => row.years)
+        .sort((a, b) => b.years - a.years)
+        .slice(0, 10);
+}
+
+export function calculateDeepInsights(data, loyaltyOptions = {}) {
     const music = data.filter(d => !d.isPodcast && d.trackName);
 
     // 1. Personality: morning vs night
@@ -1113,17 +1137,7 @@ export function calculateDeepInsights(data) {
     const dominantTime = Object.entries(timeMap).sort((a, b) => b[1] - a[1])[0];
 
     // 2. Most loyal artist (listened in most different years)
-    const artistYears = {};
-    music.forEach(d => {
-        getArtistNames(d).forEach(artist => {
-            if (!artistYears[artist]) artistYears[artist] = new Set();
-            artistYears[artist].add(d.year);
-        });
-    });
-    const loyalArtists = Object.entries(artistYears)
-        .map(([a, ys]) => ({ artist: a, years: ys.size, yearList: [...ys].sort() }))
-        .sort((a, b) => b.years - a.years)
-        .slice(0, 10);
+    const loyalArtists = calculateArtistYearLoyalty(music, loyaltyOptions);
 
     // 3. Hidden gems: at least 20 plays but each play < 3 min avg
     const trackStats = {};
@@ -2739,6 +2753,48 @@ export function calculateListeningSessions(data, gapMinutes = 30) {
     sessions.push(currentSession);
 
     return sessions;
+}
+
+export function getTransitionEntity(entry, type) {
+    if (!['track', 'artist', 'album'].includes(type)) throw new Error(`Unsupported transition type: ${type}`);
+    const name = type === 'track' ? entry.trackName : type === 'album' ? entry.albumName : entry.artistName;
+    if (!name) return null;
+    const artist = type === 'artist' ? '' : entry.artistName || '';
+    return { key: JSON.stringify([name, artist]), name, artist };
+}
+
+export function calculateTransitionTree(sessions, type, rootKey, { depth = 3, branches = 5 } = {}) {
+    if (!['track', 'artist', 'album'].includes(type)) throw new Error(`Unsupported transition type: ${type}`);
+    if (!Number.isInteger(depth) || depth < 1 || !Number.isInteger(branches) || branches < 1) {
+        throw new Error('Transition tree depth and branch limit must be positive integers.');
+    }
+    const root = { children: new Map() };
+    for (const session of sessions) {
+        const entities = session.tracks.map(entry => getTransitionEntity(entry, type));
+        for (let start = 0; start < entities.length; start++) {
+            if (entities[start]?.key !== rootKey) continue;
+            let node = root;
+            for (let offset = 1; offset <= depth && start + offset < entities.length; offset++) {
+                const previous = entities[start + offset - 1], next = entities[start + offset];
+                if (!next || next.key === previous.key) break;
+                if (!node.children.has(next.key)) node.children.set(next.key, { ...next, count: 0, children: new Map() });
+                node = node.children.get(next.key);
+                node.count++;
+            }
+        }
+    }
+    const serialize = node => {
+        const children = [...node.children.values()];
+        const total = children.reduce((sum, child) => sum + child.count, 0);
+        return {
+            total,
+            children: children.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name) || a.artist.localeCompare(b.artist))
+                .slice(0, branches)
+                .map(child => ({ key: child.key, name: child.name, artist: child.artist, count: child.count,
+                    pct: +((child.count / total) * 100).toFixed(1), ...serialize(child) }))
+        };
+    };
+    return serialize(root);
 }
 
 const AFK_MODE_PRESETS = Object.freeze({

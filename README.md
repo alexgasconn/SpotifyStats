@@ -410,6 +410,8 @@ Filtered dataset and date-level calendar aggregates. The Streaks tab uses the fu
 
 - A compact listening-rhythm and session snapshot, scoped explicitly to filtered music.
 - A **Songs & artists** section: artists across recorded years, daily repeats, and frequently skipped songs.
+- **Artists across the years** accepts a minimum number of plays or minutes per artist per year; years below the threshold do not count.
+- A searchable **Transition tree** starts from a song, artist credit, or album and shows the five most frequent branches per node, up to three changes deep.
 - One **What comes next?** list with a songs/artists/albums selector, instead of three repeated transition sections.
 - Secondary **Frequent short listens**, **Session patterns**, and **More history** disclosures retain short-listen rankings, session distributions/openers/closers, yearly artist variety, and busiest days without crowding the default view.
 
@@ -425,11 +427,12 @@ Filtered music events and sessionized sequence data.
 
 ### Algorithms behind insights
 
-- loyalty: distinct-year coverage by artist
+- loyalty: distinct-year coverage by artist, optionally requiring a minimum of plays or minutes in each year; collaborations credit each recognized artist.
 - frequent short listens (store field `hiddenGems`): plays >= 20 and avg duration < 2.5 min; not evidence of favourite songs or complete plays
 - abandoned tracks: high skip rate with minimum play count
 - replay kings: same track repeated >= 3 times/day
 - chain transitions: previous-to-next changes within <= 30 min timestamp gaps; song/album identities include artists. Percentages use outgoing changes from that source, excluding repeats, not all plays. Album changes do not imply completion.
+- transition tree: counts contiguous paths in the filtered music within the same sessions, not independent pairwise predictions. Each percentage uses all observed outgoing changes after that exact path, including branches outside the displayed top five; session endings, missing items and immediate repeats are excluded. Artist nodes use Spotify's recorded credit.
 - sessionization: contiguous plays under the same threshold, including single-play sessions; duration is summed listened minutes, not elapsed time
 
 ### Interactivity

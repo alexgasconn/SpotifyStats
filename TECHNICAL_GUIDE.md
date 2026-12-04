@@ -178,8 +178,10 @@ The Streaks tab defaults to daily records and 15 items per list. Its controls sw
 ### 5.5 Behavioral and sequence analytics
 
 - calculateDeepInsights(data)
+- calculateArtistYearLoyalty(data, { metric, minimum }): rank artists by years meeting the per-year plays or minutes threshold before taking the top 10.
 - calculateListeningSessions(data, gapMinutes)
 - calculateListeningChains(data)
+- calculateTransitionTree(sessions, type, rootKey, options): count contiguous paths within sessions; percentages use all qualifying outgoing changes for each exact path, before limiting displayed branches. Session endings, missing identities and immediate repeats are excluded.
 
 ### 5.6 Competitive analytics
 

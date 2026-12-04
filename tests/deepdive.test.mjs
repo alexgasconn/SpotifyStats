@@ -39,21 +39,96 @@ test('single-play sessions survive, while empty music and out-of-session transit
     assert.equal(store.calculateListeningChains([entry(0), entry(31, 'Outside')]).trackChains.length, 0);
 });
 
+test('artist loyalty applies plays or minutes separately to each year before ranking', () => {
+    const data = [
+        { ...entry(0, 'Song', 'A'), year: 2020, durationMin: 1.5 },
+        { ...entry(1, 'Song', 'A'), year: 2020, durationMin: 1.5 },
+        { ...entry(2, 'Song', 'A'), year: 2021, durationMin: 5 },
+        { ...entry(3, 'Song', 'A, B'), artistNames: ['A', 'B'], year: 2022, durationMin: 2 },
+        ...Array.from({ length: 11 }, (_, i) => ({ ...entry(4, 'Song', `Other ${i}`), year: 2020 }))
+    ];
+    const byPlays = store.calculateArtistYearLoyalty(data, { metric: 'plays', minimum: 2 });
+    assert.deepEqual(byPlays, [{ artist: 'A', years: 1, yearList: [2020] }]);
+    const byMinutes = store.calculateArtistYearLoyalty(data, { metric: 'minutes', minimum: 2 });
+    assert.deepEqual(byMinutes.find(row => row.artist === 'A').yearList, [2020, 2021, 2022]);
+    assert.deepEqual(byMinutes.find(row => row.artist === 'B').yearList, [2022]);
+    const lateArtist = [...data.slice(4), entry(5, 'Song', 'Last'), entry(6, 'Song', 'Last')];
+    assert.equal(store.calculateArtistYearLoyalty(lateArtist).some(row => row.artist === 'Last'), false);
+    assert.equal(store.calculateArtistYearLoyalty(lateArtist, { metric: 'plays', minimum: 2 })[0].artist, 'Last');
+    assert.throws(() => store.calculateArtistYearLoyalty(data, { metric: 'plays', minimum: -1 }), /non-negative/);
+});
+
+test('transition tree follows actual paths, counts all outgoing choices and preserves qualified identities', () => {
+    const session = (...tracks) => ({ tracks });
+    const a = entry(0, 'Root', 'A'), b = entry(1, 'Shared', 'B'), c = entry(1, 'Shared', 'C');
+    const x = entry(2, 'X', 'X'), y = entry(2, 'Y', 'Y');
+    const sessions = [session(a, b, x), session(a, b, x), session(a, c, y), session(a, a)];
+    for (const type of ['track', 'album', 'artist']) {
+        const key = store.getTransitionEntity(a, type).key;
+        const tree = store.calculateTransitionTree(sessions, type, key, { branches: 1 });
+        assert.equal(tree.total, 3);
+        assert.equal(tree.children.length, 1);
+        assert.equal(tree.children[0].count, 2);
+        assert.equal(tree.children[0].pct, 66.7);
+        assert.equal(tree.children[0].children[0].name, 'X');
+        assert.equal(tree.children[0].children[0].pct, 100);
+        assert.equal(tree.children[0].children.some(child => child.name === 'Y'), false);
+    }
+    const all = store.calculateTransitionTree(sessions, 'track', store.getTransitionEntity(a, 'track').key);
+    assert.deepEqual(all.children.map(child => child.artist), ['B', 'C']);
+    assert.equal(store.calculateTransitionTree([session(a)], 'track', store.getTransitionEntity(a, 'track').key).total, 0);
+    const many = Array.from({ length: 35 }, (_, i) => session(a, entry(1, `Destination ${i}`, 'Artist')));
+    const limited = store.calculateTransitionTree(many, 'track', store.getTransitionEntity(a, 'track').key);
+    assert.equal(limited.total, 35);
+    assert.equal(limited.children.length, 5);
+    assert.equal(limited.children[0].pct, 2.9);
+    assert.throws(() => store.calculateTransitionTree(sessions, 'track', 'x', { depth: 0 }), /positive integers/);
+});
+
 function setup(data) {
     const source = readFileSync(new URL('../js/tabs/deepdive.js', import.meta.url), 'utf8')
         .replace(/^import .*$/gm, '').replace(/^export /gm, '');
     const elements = new Map();
-    for (const id of ['deepdive-chain-type', 'deepdive-chains', 'deepdive-short-listens', 'deepdive-session-details', 'deepdive-history']) {
-        elements.set(id, { id, listeners: {}, open: false, innerHTML: '',
-            addEventListener(type, handler) { this.listeners[type] = handler; }, querySelectorAll: () => [] });
+    for (const id of ['deepdive-chain-type', 'deepdive-chains', 'deepdive-short-listens', 'deepdive-session-details', 'deepdive-history',
+        'deepdive-loyalty-metric', 'deepdive-loyalty-minimum', 'deepdive-loyalty-list', 'deepdive-tree-type',
+        'deepdive-tree-search', 'deepdive-tree-root', 'deepdive-tree-options-note', 'deepdive-tree']) {
+        elements.set(id, { id, listeners: {}, open: false, innerHTML: '', value: id === 'deepdive-loyalty-metric' ? 'plays' : id === 'deepdive-loyalty-minimum' ? '0' : '',
+            addEventListener(type, handler) { this.listeners[type] = handler; }, querySelectorAll: () => [],
+            setCustomValidity(message) { this.validationMessage = message; }, reportValidity() {} });
     }
     const container = { innerHTML: '', querySelector: selector => elements.get(selector.slice(1)),
-        querySelectorAll: selector => selector === 'details.deepdive-section' ? [...elements.values()].slice(2) : [] };
+        querySelectorAll: selector => selector === 'details.deepdive-section' ? ['deepdive-short-listens', 'deepdive-session-details', 'deepdive-history'].map(id => elements.get(id)) : [] };
     const context = { store, esc, escAttr, formatDate, openDetail() {},
         document: { getElementById: () => container }, window: { spotifyData: { full: data, filtered: data } } };
     vm.runInNewContext(source, context);
     return { container, elements, context, render: () => context.renderDeepDiveTab() };
 }
+
+test('Deep Dive controls update yearly thresholds and searchable tree, preserving selections', () => {
+    const app = setup([entry(0, 'Root', 'A'), entry(1, 'Other', 'B'), entry(2, 'Last', 'C')]);
+    app.render();
+    const get = id => app.elements.get(`deepdive-${id}`);
+    get('loyalty-minimum').value = '2';
+    get('loyalty-minimum').listeners.change();
+    assert.match(get('loyalty-list').innerHTML, /No qualifying/);
+    get('loyalty-minimum').value = '-1';
+    get('loyalty-minimum').listeners.change();
+    assert.match(get('loyalty-minimum').validationMessage, /non-negative/);
+    get('tree-search').listeners.input({ target: { value: 'root' } });
+    assert.match(get('tree-root').innerHTML, /Root/);
+    assert.doesNotMatch(get('tree-root').innerHTML, /Other/);
+    const root = store.getTransitionEntity(entry(0, 'Root', 'A'), 'track').key;
+    get('tree-root').listeners.change({ target: { value: root } });
+    assert.match(get('tree').innerHTML, /Other/);
+    assert.match(get('tree').innerHTML, /100%/);
+    assert.match(get('tree').innerHTML, /Last/);
+    get('tree-type').listeners.change({ target: { value: 'artist' } });
+    assert.match(get('tree').innerHTML, /Choose a starting item/);
+    app.render();
+    assert.match(app.container.innerHTML, /value="artist" selected/);
+    assert.match(app.container.innerHTML, /value="root"/);
+    assert.match(app.container.innerHTML, /value="2"/);
+});
 
 test('Deep Dive groups existing insights, explains denominators, and preserves flow and disclosure choices', () => {
     const app = setup([entry(0, '<Shared & song>'), entry(2, 'Other', 'B')]);

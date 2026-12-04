@@ -2215,6 +2215,96 @@ details.deepdive-section {
     margin-top: 1rem;
 }
 
+.deepdive-loyalty-controls,
+.deepdive-tree-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+
+.deepdive-loyalty-controls label,
+.deepdive-tree-controls label {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
+
+.deepdive-loyalty-controls input,
+.deepdive-tree-controls input {
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.55rem 0.75rem;
+    background: var(--gray);
+    color: var(--text);
+    border: 1px solid rgba(29, 185, 84, 0.3);
+    border-radius: var(--radius);
+    font: inherit;
+}
+
+.deepdive-loyalty-controls input {
+    width: 7rem;
+}
+
+.deepdive-tree-controls label:last-child {
+    flex: 1 1 16rem;
+}
+
+.deepdive-tree-controls select {
+    max-width: 100%;
+}
+
+.deepdive-tree-panel {
+    margin-top: 1.5rem;
+}
+
+.deepdive-tree-root,
+.deepdive-tree-node {
+    max-width: 38rem;
+    padding: 0.65rem 0.8rem;
+    background: var(--gray);
+    border-radius: var(--radius);
+}
+
+.deepdive-tree-node {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.deepdive-tree-root .deepdive-detail,
+.deepdive-tree-node .deepdive-detail {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.deepdive-tree-root small,
+.deepdive-tree-node small {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+}
+
+.deepdive-tree-branches ul {
+    list-style: none;
+    margin-left: 1rem;
+    padding-left: 1rem;
+    border-left: 1px solid var(--green);
+}
+
+.deepdive-tree-branches li {
+    margin-top: 0.65rem;
+}
+
+.deepdive-tree-stats {
+    flex-shrink: 0;
+    color: var(--green);
+    font-size: 0.8rem;
+    text-align: right;
+}
+
 .deepdive-detail,
 .deepdive-list-row {
     display: flex;
