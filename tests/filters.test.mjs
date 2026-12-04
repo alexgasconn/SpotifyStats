@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { formatDate, readCalendarDate, setupCalendarInput } from '../js/utils.js';
+import { getArtistNames } from '../js/store.js';
 
 const mainSource = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -69,7 +70,7 @@ async function dashboard(data = history) {
         addEventListener(type, callback) { if (type === 'DOMContentLoaded') callback(); }
     };
     const context = {
-        document, window: {}, console, formatDate, readCalendarDate, setupCalendarInput,
+        document, window: {}, console, formatDate, readCalendarDate, setupCalendarInput, getArtistNames,
         setTimeout: callback => callback(),
         processSpotifyZip: async () => data
     };
@@ -130,6 +131,17 @@ test('countries are multi-select; selection is a union retained while searching'
     assert.deepEqual(app.ids(), [1, 2, 3, 4, 5]);
     assert.equal(app.get('country-filter-search').value, '');
     assert.equal(app.get('country-filter').selectedOptions.length, 0);
+});
+
+test('artist filters match any credited collaborator', async () => {
+    const data = [
+        { ...entry(1, 'ES', 'Quevedo, Myke Towers', 'Album', 'PLAYA DEL INGLES'), artistNames: ['Quevedo', 'Myke Towers'] },
+        entry(2, 'ES', 'Quevedo', 'Album', 'Solo')
+    ];
+    const app = await dashboard(data);
+    app.select('artist', ['Myke Towers']);
+    app.apply();
+    assert.deepEqual(app.ids(), [1]);
 });
 
 test('global date filters use calendar dates and reject impossible dates', async () => {

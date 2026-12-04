@@ -1,6 +1,6 @@
 // js/main.js — Application bootstrap & filter management
 
-import { processSpotifyZip } from './store.js';
+import { getArtistNames, processSpotifyZip } from './store.js';
 import { showLoading, hideLoading, setLoadingProgress, renderUI, renderTrends, renderStreaksTab, renderDeepDiveTab, renderF1Tab, renderExplorerTab, renderViewerTab, renderCompareTab, populateWrappedFilter, renderWrappedContent } from './ui.js';
 import { setupGame } from './tabs/game.js';
 import * as podcasts from './tabs/podcasts.js';
@@ -319,9 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Count play counts for each artist - ordered by play count
         const artistCounts = {};
         music.forEach(d => {
-            if (d.artistName) {
-                artistCounts[d.artistName] = (artistCounts[d.artistName] || 0) + 1;
-            }
+            getArtistNames(d).forEach(name => { artistCounts[name] = (artistCounts[name] || 0) + 1; });
         });
         const artists = Object.keys(artistCounts)
             .sort((a, b) => sortByCountThenName(artistCounts, a, b));
@@ -398,7 +396,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (year && String(d.year) !== String(year)) return false;
                     if (season && d.season !== season) return false;
                     for (const filter of entityFilters) {
-                        if (filter.selected.size && filter.selected.has(d[filter.field]) === filter.exclude) return false;
+                        const matches = filter.field === 'artistName'
+                            ? getArtistNames(d).some(name => filter.selected.has(name))
+                            : filter.selected.has(d[filter.field]);
+                        if (filter.selected.size && matches === filter.exclude) return false;
                     }
                     if (platform && d.platform !== platform) return false;
                     if (countries.size && !countries.has(d.country)) return false;

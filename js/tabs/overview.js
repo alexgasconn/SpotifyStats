@@ -187,9 +187,10 @@ function renderFunFacts(data) {
     // 5. One-hit wonders count
     const artistTrackMap = {};
     music.forEach(d => {
-        if (!d.artistName) return;
-        if (!artistTrackMap[d.artistName]) artistTrackMap[d.artistName] = new Set();
-        artistTrackMap[d.artistName].add(d.trackName);
+        store.getArtistNames(d).forEach(artist => {
+            if (!artistTrackMap[artist]) artistTrackMap[artist] = new Set();
+            artistTrackMap[artist].add(d.trackName);
+        });
     });
     const oneHits = Object.values(artistTrackMap).filter(s => s.size === 1).length;
     const totalArtists = Object.keys(artistTrackMap).length;

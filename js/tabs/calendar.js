@@ -1,5 +1,6 @@
 // js/calendar.js — Calendar tab: year / month / week view with daily play counts
 import { formatDate } from '../utils.js';
+import { getArtistNames } from '../store.js';
 
 // ─── State ───────────────────────────────────
 let calView = 'month';       // 'year' | 'month' | 'week'
@@ -85,7 +86,7 @@ function computeStats(dayMap, startDate, endDate) {
         if (d >= startDate && d <= endDate) {
             dayMap[k].entries.forEach(e => {
                 if (e.trackName) uniqueTracks.add(e.trackName);
-                if (e.artistName) uniqueArtists.add(e.artistName);
+                getArtistNames(e).forEach(name => uniqueArtists.add(name));
             });
         }
     });
@@ -331,7 +332,7 @@ function buildDayDetail(dayMap, dateKey) {
 
     // Stats for this day
     const uniqueTracks = new Set(sorted.filter(e => e.trackName).map(e => e.trackName)).size;
-    const uniqueArtists = new Set(sorted.filter(e => e.artistName).map(e => e.artistName)).size;
+    const uniqueArtists = new Set(sorted.flatMap(getArtistNames)).size;
     const skipped = sorted.filter(e => e.skipped).length;
 
     let html = `

@@ -214,7 +214,7 @@ function computeExplorerStats(data, sessions) {
         totalPlays: data.length,
         totalHours: Math.round(totalMinutes / 60),
         uniqueTracks: new Set(data.map(d => d.trackName)).size,
-        uniqueArtists: new Set(data.map(d => d.artistName).filter(Boolean)).size,
+        uniqueArtists: new Set(data.flatMap(store.getArtistNames)).size,
         uniqueAlbums: new Set(data.map(d => d.albumName).filter(Boolean)).size,
         avgMinPerPlay: data.length > 0 ? (totalMinutes / data.length).toFixed(1) : '0',
         totalSessions: sessions.length,
@@ -287,12 +287,12 @@ function getFilteredSorted() {
             if (hourFrom !== null && d.hour < hourFrom) return false;
             if (hourTo !== null && d.hour > hourTo) return false;
         }
-        if (artist && !(d.artistName || '').toLowerCase().includes(artist)) return false;
+        if (artist && !store.getArtistNames(d).some(name => name.toLowerCase().includes(artist))) return false;
         if (track && !(d.trackName || '').toLowerCase().includes(track)) return false;
         if (album && !(d.albumName || '').toLowerCase().includes(album)) return false;
         if (currentFilters.minMinutes !== '' && d.durationMin < Number(currentFilters.minMinutes)) return false;
         if (currentFilters.maxMinutes !== '' && d.durationMin > Number(currentFilters.maxMinutes)) return false;
-        return !query || [d.trackName, d.artistName, d.albumName].some(value => (value || '').toLowerCase().includes(query));
+        return !query || [d.trackName, ...store.getArtistNames(d), d.albumName].some(value => (value || '').toLowerCase().includes(query));
     });
 
     const [key, direction] = currentSort.split('-');
@@ -309,7 +309,7 @@ function getFilteredSorted() {
     filteredCache = filtered;
     filteredSummary = {
         minutes: filtered.reduce((sum, d) => sum + d.durationMin, 0),
-        artists: new Set(filtered.map(d => d.artistName).filter(Boolean)).size
+        artists: new Set(filtered.flatMap(store.getArtistNames)).size
     };
     return filteredCache;
 }

@@ -112,7 +112,7 @@ export function renderCompareTab() {
     if (!data.length) { container.innerHTML = `${comparisonTypeHTML()}<p class="compare-note">No music data available.</p>`; bindComparisonType(container); return; }
 
     const artistCounts = {};
-    data.forEach(d => { if (d.artistName) artistCounts[d.artistName] = (artistCounts[d.artistName] || 0) + 1; });
+    data.forEach(d => store.getArtistNames(d).forEach(name => { artistCounts[name] = (artistCounts[name] || 0) + 1; }));
     const artists = Object.entries(artistCounts).sort((a, b) => b[1] - a[1]).map(([name]) => name);
 
     if (!compareArtistA || !artists.includes(compareArtistA)) compareArtistA = artists[0] || '';
@@ -141,8 +141,8 @@ export function renderCompareTab() {
 
     const weeklyRows = cmp.duel.weekly.slice().reverse().slice(0, 24).map(w => `<tr><td>${formatDate(w.week)}</td><td>${w.aMinutes}</td><td>${w.bMinutes}</td><td>${w.winner === 'A' ? esc(cmp.artistA) : w.winner === 'B' ? esc(cmp.artistB) : 'Tie'}</td></tr>`).join('');
 
-    const aData = data.filter(d => d.artistName === compareArtistA);
-    const bData = data.filter(d => d.artistName === compareArtistB);
+    const aData = data.filter(d => store.getArtistNames(d).includes(compareArtistA));
+    const bData = data.filter(d => store.getArtistNames(d).includes(compareArtistB));
     const aAlbums = new Set(aData.map(d => d.albumName).filter(Boolean));
     const bAlbums = new Set(bData.map(d => d.albumName).filter(Boolean));
     const sharedAlbums = [...aAlbums].filter(a => bAlbums.has(a));

@@ -31,7 +31,7 @@ export function renderForecastTab() {
         worker = new Worker(new URL('../forecast-worker.js', import.meta.url), { type: 'module' });
         worker.onmessage = handleMessage;
         worker.onerror = event => showError(event.message || 'Forecast worker failed.');
-        worker.postMessage({ type: 'init', data: source.map(entry => ({ ts: entry.ts, trackName: entry.trackName, artistName: entry.artistName, msPlayed: entry.msPlayed, durationMin: entry.durationMin, skipped: entry.skipped, isPodcast: entry.isPodcast })) });
+        worker.postMessage({ type: 'init', data: source.map(entry => ({ ts: entry.ts, trackName: entry.trackName, artistName: entry.artistName, artistNames: entry.artistNames, msPlayed: entry.msPlayed, durationMin: entry.durationMin, skipped: entry.skipped, isPodcast: entry.isPodcast })) });
     }
     if (result && result.entity === entity && result.metric === metric && result.minutesWeight === getConfig().f1MinutesWeight) { renderShell(); renderResult(); }
     else requestForecast();

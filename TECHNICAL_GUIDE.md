@@ -107,7 +107,7 @@ Core fields expected across modules:
 
 - ts: Date
 - date: local YYYY-MM-DD string
-- trackName, artistName, albumName
+- trackName, artistName, artistNames, albumName
 - episodeName, episodeShowName
 - isPodcast
 - msPlayed, durationMin
@@ -123,6 +123,8 @@ Core fields expected across modules:
 - date is derived in local timezone.
 - weekday uses Monday=0 convention.
 - arrays passed to timeline functions should already be sorted where sequence matters.
+- artistName preserves Spotify's original credit string for track identity and display; artistNames contains recognized individual credits. A comma-separated credit is split only when every resulting artist also appears as a standalone artist in the imported history.
+- Artist-level metrics attribute a collaboration play to each recognized artist without duplicating the underlying event or inflating global play and listening-time totals.
 
 ### 4.3 Local date rule
 

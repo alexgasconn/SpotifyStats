@@ -46,29 +46,33 @@ export function aggregateWeekly(data, { entity = 'artists', cutoff = '9999-12-31
         if (!Number.isFinite(timestamp.getTime())) continue;
         const date = localDate(timestamp);
         if (date > cutoff) continue;
-        const name = entity === 'artists' ? (entry.artistName || '').trim() : entry.trackName.trim();
-        if (!name) continue;
-        const key = entity === 'artists' ? name : `${name}|||${(entry.artistName || '').trim()}`;
+        const names = entity === 'artists'
+            ? [...new Set((entry.artistNames || [entry.artistName]).map(name => String(name || '').trim()).filter(Boolean))]
+            : [entry.trackName.trim()];
+        if (!names.length) continue;
         const durationMs = Math.max(0, Number(entry.msPlayed ?? entry.durationMin * 60000) || 0);
         const minutes = durationMs >= 30000 ? durationMs / 60000 : 0;
         const skipped = durationMs < 30000 || !!entry.skipped;
         const week = mondayKey(timestamp);
         if (!weeks.has(week)) weeks.set(week, new Map());
-        if (!weeks.get(week).has(key)) weeks.get(week).set(key, { key, minutes: 0, plays: 0, skips: 0, bestSessionMinutes: 0, points: 0 });
-        const row = weeks.get(week).get(key);
-        row.minutes += minutes;
-        row.plays++;
-        row.skips += Number(skipped);
-        row.bestSessionMinutes = Math.max(row.bestSessionMinutes, minutes);
-        if (!entities.has(key)) entities.set(key, { key, name, artist: entity === 'tracks' ? entry.artistName || '' : '', firstDate: date, lastDate: date, years: {} });
-        const info = entities.get(key);
-        info.firstDate = date < info.firstDate ? date : info.firstDate;
-        info.lastDate = date > info.lastDate ? date : info.lastDate;
-        const year = timestamp.getFullYear();
-        if (!info.years[year]) info.years[year] = { minutes: 0, plays: 0, skips: 0, points: 0 };
-        info.years[year].minutes += minutes;
-        info.years[year].plays++;
-        info.years[year].skips += Number(skipped);
+        names.forEach(name => {
+            const key = entity === 'artists' ? name : `${name}|||${(entry.artistName || '').trim()}`;
+            if (!weeks.get(week).has(key)) weeks.get(week).set(key, { key, minutes: 0, plays: 0, skips: 0, bestSessionMinutes: 0, points: 0 });
+            const row = weeks.get(week).get(key);
+            row.minutes += minutes;
+            row.plays++;
+            row.skips += Number(skipped);
+            row.bestSessionMinutes = Math.max(row.bestSessionMinutes, minutes);
+            if (!entities.has(key)) entities.set(key, { key, name, artist: entity === 'tracks' ? entry.artistName || '' : '', firstDate: date, lastDate: date, years: {} });
+            const info = entities.get(key);
+            info.firstDate = date < info.firstDate ? date : info.firstDate;
+            info.lastDate = date > info.lastDate ? date : info.lastDate;
+            const year = timestamp.getFullYear();
+            if (!info.years[year]) info.years[year] = { minutes: 0, plays: 0, skips: 0, points: 0 };
+            info.years[year].minutes += minutes;
+            info.years[year].plays++;
+            info.years[year].skips += Number(skipped);
+        });
         const month = date.slice(0, 7);
         const totals = months.get(month) || { minutes: 0, plays: 0, skips: 0 };
         totals.minutes += minutes; totals.plays++; totals.skips += Number(skipped);
@@ -379,8 +383,10 @@ export function simulateForecast(aggregate, { asOf = aggregate.lastDate, metric 
 
 export function buildEntityForecast(data, { entity = 'artists', entityKey, ...options } = {}) {
     const matching = data.filter(entry => {
-        const key = entity === 'artists' ? (entry.artistName || '').trim() : `${(entry.trackName || '').trim()}|||${(entry.artistName || '').trim()}`;
-        return key === entityKey;
+        const keys = entity === 'artists'
+            ? (entry.artistNames || [entry.artistName]).map(name => String(name || '').trim())
+            : [`${(entry.trackName || '').trim()}|||${(entry.artistName || '').trim()}`];
+        return keys.includes(entityKey);
     });
     const history = aggregateWeekly(matching, { entity, cutoff: options.asOf || localDate(new Date()) });
     if (!history.entities.has(entityKey)) return null;

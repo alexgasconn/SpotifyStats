@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregateWeekly, mondayKey, scoreF1, seasonalIndices, entityRhythm, discoveryPrior, simulateForecast, forecastPlaySeries, evaluateRanking, chooseModel, backtest, buildForecast, buildEntityForecast } from '../js/forecast.js';
-import { calculateArtistDailyStreaks, calculateF1Championship, calculateGlobalKPIs, calculateListeningStreaks, calculateTrackGapStreaks, getConfig, getForecastData, processSpotifyZip } from '../js/store.js';
+import { calculateArtistDailyStreaks, calculateArtistDetail, calculateF1Championship, calculateGlobalKPIs, calculateListeningStreaks, calculateTopItems, calculateTrackGapStreaks, getConfig, getForecastData, getArtistNames, processSpotifyZip } from '../js/store.js';
 
 function entry(date, artist = 'Artist', track = 'Song', minutes = 2) {
     return { ts: new Date(`${date}T12:00:00`), artistName: artist, trackName: track, durationMin: minutes, msPlayed: minutes * 60000 };
@@ -156,6 +156,34 @@ test('long music plays are retained and podcast inclusion remains unchanged', as
         const dashboard = await processSpotifyZip({}, { minPlayMs: 0, excludeAfkLikeSessions: false });
         assert.deepEqual(dashboard.map(entry => entry.trackName || entry.episodeName), ['Long song', 'Episode']);
         assert.deepEqual(getForecastData().map(entry => entry.trackName || entry.episodeName), ['Long song', 'Episode']);
+    } finally { globalThis.JSZip = previous; }
+});
+
+test('collaborations count toward each known artist without splitting comma names', async () => {
+    const previous = globalThis.JSZip;
+    const raw = [
+        { ts: '2025-01-01T12:00:00Z', ms_played: 60000, master_metadata_track_name: 'PLAYA DEL INGLES', master_metadata_album_artist_name: 'Quevedo, Myke Towers' },
+        { ts: '2025-01-02T12:00:00Z', ms_played: 60000, master_metadata_track_name: 'Solo', master_metadata_album_artist_name: 'Quevedo' },
+        { ts: '2025-01-03T12:00:00Z', ms_played: 60000, master_metadata_track_name: 'Solo 2', master_metadata_album_artist_name: 'Myke Towers' },
+        { ts: '2025-01-04T12:00:00Z', ms_played: 60000, master_metadata_track_name: 'Comma name', master_metadata_album_artist_name: 'Name, Jr.' },
+        { ts: '2025-01-05T12:00:00Z', ms_played: 60000, master_metadata_track_name: 'Unconfirmed collab', master_metadata_album_artist_name: 'Quevedo, Unknown Artist' }
+    ];
+    globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => JSON.stringify(raw) }) }; } };
+    try {
+        const data = await processSpotifyZip({}, { minPlayMs: 0, excludeAfkLikeSessions: false });
+        assert.deepEqual(getArtistNames(data[0]), ['Quevedo', 'Myke Towers']);
+        assert.deepEqual(getArtistNames(data[3]), ['Name, Jr.']);
+        assert.deepEqual(getArtistNames(data[4]), ['Quevedo, Unknown Artist']);
+        const counts = Object.fromEntries(calculateTopItems(data, 'artistName', 'plays', Infinity).map(row => [row.name, row.plays]));
+        assert.equal(counts.Quevedo, 2);
+        assert.equal(counts['Myke Towers'], 2);
+        assert.equal(counts['Name, Jr.'], 1);
+        assert.equal(counts['Quevedo, Unknown Artist'], 1);
+        assert.equal(calculateGlobalKPIs(data).uniqueArtists, 4);
+        assert.equal(calculateGlobalKPIs(data).totalPlays, raw.length);
+        assert.equal(calculateArtistDetail('Myke Towers', data).totalPlays, 2);
+        const forecast = aggregateWeekly(getForecastData(), { cutoff: '2025-01-05' });
+        assert.equal(forecast.weeks.get('2024-12-30').get('Myke Towers').plays, 2);
     } finally { globalThis.JSZip = previous; }
 });
 

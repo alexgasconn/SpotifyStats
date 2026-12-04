@@ -33,6 +33,27 @@ export function setF1Weight(minutesWeight) {
         : DEFAULT_CONFIG.f1MinutesWeight;
 }
 
+export function getArtistNames(entry) {
+    const names = Array.isArray(entry?.artistNames) && entry.artistNames.length
+        ? entry.artistNames
+        : [entry?.artistName];
+    return [...new Set(names.map(name => String(name || '').trim()).filter(Boolean))];
+}
+
+function assignArtistCredits(entries) {
+    const knownArtists = new Set(entries
+        .map(entry => String(entry.artistName || '').trim())
+        .filter(name => name && !name.includes(',')));
+
+    entries.forEach(entry => {
+        const artist = String(entry.artistName || '').trim();
+        const splitArtists = artist.split(',').map(name => name.trim()).filter(Boolean);
+        entry.artistNames = splitArtists.length > 1 && splitArtists.every(name => knownArtists.has(name))
+            ? [...new Set(splitArtists)]
+            : artist ? [artist] : [];
+    });
+}
+
 function formatLocalDate(dateObj) {
     const year = dateObj.getFullYear();
     const month = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -125,6 +146,7 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
     if (!rawCount) {
         throw new Error('The history files do not contain any streaming entries.');
     }
+    assignArtistCredits(forecastEntries);
     if (!processedData.length) {
         throw new Error('No plays match the current analysis settings. Lower the minimum play time or include the excluded content types.');
     }
@@ -261,7 +283,7 @@ export function calculateGlobalKPIs(data) {
     const musicMinutes = music.reduce((s, d) => s + d.durationMin, 0);
 
     const uniqueTracks = new Set(music.map(d => JSON.stringify([d.trackName, d.artistName]))).size;
-    const uniqueArtists = new Set(music.map(d => d.artistName).filter(Boolean)).size;
+    const uniqueArtists = new Set(music.flatMap(getArtistNames)).size;
     const uniqueAlbums = new Set(music.map(d => `${d.albumName}__${d.artistName}`).filter(a => !a.startsWith('null'))).size;
 
     // Daily minutes map
@@ -343,40 +365,41 @@ export function calculateTopItems(data, key, metric = 'plays', topN = 10) {
         };
     };
 
+    const getItemIdentities = d => key === 'artistName'
+        ? getArtistNames(d).map(name => ({ itemKey: name, displayName: name, artistName: name, albumName: '' }))
+        : [getItemIdentity(d)].filter(Boolean);
+
     music.forEach(d => {
-        const identity = getItemIdentity(d);
-        if (!identity) return;
-
-        const { itemKey, displayName, artistName, albumName } = identity;
-
-        if (!grouped[itemKey]) {
-            grouped[itemKey] = {
-                name: displayName,
-                artistName,
-                albumName: albumName || '',
-                plays: 0,
-                minutes: 0,
-                skipped: 0,
-                points: 0
-            };
-        }
-        grouped[itemKey].plays++;
-        grouped[itemKey].minutes += d.durationMin;
-        if (d.skipped) grouped[itemKey].skipped++;
+        getItemIdentities(d).forEach(({ itemKey, displayName, artistName, albumName }) => {
+            if (!grouped[itemKey]) {
+                grouped[itemKey] = {
+                    name: displayName,
+                    artistName,
+                    albumName: albumName || '',
+                    plays: 0,
+                    minutes: 0,
+                    skipped: 0,
+                    points: 0
+                };
+            }
+            grouped[itemKey].plays++;
+            grouped[itemKey].minutes += d.durationMin;
+            if (d.skipped) grouped[itemKey].skipped++;
+        });
     });
 
     // F1-style weekly points: weekly ranking by 50% minutes + 50% plays, top 10 score 25..1
     const weekMap = {};
     music.forEach(d => {
-        const identity = getItemIdentity(d);
-        if (!identity) return;
+        const identities = getItemIdentities(d);
+        if (!identities.length) return;
         const wk = getStartOfWeek(d.ts);
         if (!weekMap[wk]) weekMap[wk] = {};
-        if (!weekMap[wk][identity.itemKey]) {
-            weekMap[wk][identity.itemKey] = { minutes: 0, plays: 0 };
-        }
-        weekMap[wk][identity.itemKey].minutes += d.durationMin;
-        weekMap[wk][identity.itemKey].plays += 1;
+        identities.forEach(({ itemKey }) => {
+            if (!weekMap[wk][itemKey]) weekMap[wk][itemKey] = { minutes: 0, plays: 0 };
+            weekMap[wk][itemKey].minutes += d.durationMin;
+            weekMap[wk][itemKey].plays += 1;
+        });
     });
 
     Object.values(weekMap).forEach(weekValues => {
@@ -657,8 +680,7 @@ export function getViewerEntities(data, entityType = 'artist', topN = 250) {
 
     const buildKey = (d) => {
         if (entityType === 'artist') {
-            const artist = d.artistName ? String(d.artistName).trim() : '';
-            return artist ? { key: artist, name: artist, subtitle: '' } : null;
+            return getArtistNames(d).map(artist => ({ key: artist, name: artist, subtitle: '' }));
         }
 
         if (entityType === 'album') {
@@ -675,13 +697,12 @@ export function getViewerEntities(data, entityType = 'artist', topN = 250) {
     };
 
     music.forEach(d => {
-        const base = buildKey(d);
-        if (!base) return;
-        if (!map[base.key]) {
-            map[base.key] = { ...base, plays: 0, minutes: 0 };
+        const bases = buildKey(d);
+        for (const base of Array.isArray(bases) ? bases : bases ? [bases] : []) {
+            if (!map[base.key]) map[base.key] = { ...base, plays: 0, minutes: 0 };
+            map[base.key].plays += 1;
+            map[base.key].minutes += d.durationMin;
         }
-        map[base.key].plays += 1;
-        map[base.key].minutes += d.durationMin;
     });
 
     return Object.values(map)
@@ -901,7 +922,7 @@ export function calculateListeningStreaks(data, referenceDate = getLatestListeni
 }
 
 export function calculateArtistDailyStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
-    return _calcItemStreaks(data, d => d.artistName, topN, referenceDate);
+    return _calcItemStreaks(data, d => getArtistNames(d), topN, referenceDate);
 }
 
 export function calculateTrackDailyStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
@@ -915,14 +936,18 @@ export function calculateAlbumDailyStreaks(data, topN = 15, referenceDate = getL
 function _calcItemStreaks(data, keyFn, topN, referenceDate) {
     const datesByItem = {};
     data.forEach(d => {
-        const k = keyFn(d);
-        if (!k) return;
-        if (!datesByItem[k]) datesByItem[k] = new Set();
-        datesByItem[k].add(d.date);
+        const keys = keyFn(d);
+        for (const k of Array.isArray(keys) ? keys : keys ? [keys] : []) {
+            if (!datesByItem[k]) datesByItem[k] = new Set();
+            datesByItem[k].add(d.date);
+        }
     });
 
     const plays = {};
-    data.forEach(d => { const k = keyFn(d); if (k) plays[k] = (plays[k] || 0) + 1; });
+    data.forEach(d => {
+        const keys = keyFn(d);
+        for (const k of Array.isArray(keys) ? keys : keys ? [keys] : []) plays[k] = (plays[k] || 0) + 1;
+    });
     const topItems = Object.entries(plays).sort((a, b) => b[1] - a[1]).slice(0, 300).map(a => a[0]);
 
     const result = [];
@@ -952,15 +977,19 @@ export function calculateItemGapStreaks(data, keyFn, topN = 15, referenceDate = 
     // Build map: date -> Set of items
     const byDate = {};
     data.forEach(d => {
-        const k = keyFn(d);
-        if (!k) return;
-        if (!byDate[d.date]) byDate[d.date] = new Set();
-        byDate[d.date].add(k);
+        const keys = keyFn(d);
+        for (const k of Array.isArray(keys) ? keys : keys ? [keys] : []) {
+            if (!byDate[d.date]) byDate[d.date] = new Set();
+            byDate[d.date].add(k);
+        }
     });
 
     // Get top items by total minutes
     const totals = {};
-    data.forEach(d => { const k = keyFn(d); if (k) totals[k] = (totals[k] || 0) + d.durationMin; });
+    data.forEach(d => {
+        const keys = keyFn(d);
+        for (const k of Array.isArray(keys) ? keys : keys ? [keys] : []) totals[k] = (totals[k] || 0) + d.durationMin;
+    });
     const topItems = Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, topN).map(a => a[0]);
 
     const result = [];
@@ -993,7 +1022,7 @@ export function calculateItemGapStreaks(data, keyFn, topN = 15, referenceDate = 
 }
 
 export function calculateArtistGapStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
-    return calculateItemGapStreaks(data, d => d.artistName, topN, referenceDate);
+    return calculateItemGapStreaks(data, d => getArtistNames(d), topN, referenceDate);
 }
 export function calculateTrackGapStreaks(data, topN = 15, referenceDate = getLatestListeningDate(data)) {
     return calculateItemGapStreaks(data, d => d.trackName, topN, referenceDate);
@@ -1058,9 +1087,10 @@ export function calculateDeepInsights(data) {
     // 2. Most loyal artist (listened in most different years)
     const artistYears = {};
     music.forEach(d => {
-        if (!d.artistName) return;
-        if (!artistYears[d.artistName]) artistYears[d.artistName] = new Set();
-        artistYears[d.artistName].add(d.year);
+        getArtistNames(d).forEach(artist => {
+            if (!artistYears[artist]) artistYears[artist] = new Set();
+            artistYears[artist].add(d.year);
+        });
     });
     const loyalArtists = Object.entries(artistYears)
         .map(([a, ys]) => ({ artist: a, years: ys.size, yearList: [...ys].sort() }))
@@ -1100,9 +1130,10 @@ export function calculateDeepInsights(data) {
     // 5. One-hit wonders (artists heard only 1 unique track)
     const artistTracks = {};
     music.forEach(d => {
-        if (!d.artistName) return;
-        if (!artistTracks[d.artistName]) artistTracks[d.artistName] = new Set();
-        artistTracks[d.artistName].add(d.trackName);
+        getArtistNames(d).forEach(artist => {
+            if (!artistTracks[artist]) artistTracks[artist] = new Set();
+            artistTracks[artist].add(d.trackName);
+        });
     });
     const oneHitWonders = Object.entries(artistTracks)
         .filter(([, ts]) => ts.size === 1)
@@ -1129,7 +1160,7 @@ export function calculateDeepInsights(data) {
     music.forEach(d => {
         const month = `${d.year}-${String(d.month + 1).padStart(2, '0')}`;
         if (!artistsByMonth[month]) artistsByMonth[month] = new Set();
-        if (d.artistName) artistsByMonth[month].add(d.artistName);
+        getArtistNames(d).forEach(artist => artistsByMonth[month].add(artist));
     });
     const monthsSorted = Object.keys(artistsByMonth).sort();
     const seenArtists = new Set();
@@ -1151,7 +1182,7 @@ export function calculateDeepInsights(data) {
     const yearDiversity = {};
     music.forEach(d => {
         if (!yearDiversity[d.year]) yearDiversity[d.year] = new Set();
-        if (d.artistName) yearDiversity[d.year].add(d.artistName);
+        getArtistNames(d).forEach(artist => yearDiversity[d.year].add(artist));
     });
     const diversityByYear = Object.entries(yearDiversity)
         .sort((a, b) => a[0] - b[0])
@@ -1194,7 +1225,7 @@ export function calculateEntityComparison(data, type, keyA, keyB) {
     if (!a || !b || a.key === b.key) return null;
     const music = data.filter(row => !row.isPodcast && row.trackName);
     const matches = (row, entity) => type === 'year' ? String(row.year) === entity.key
-        : type === 'artist' ? row.artistName?.trim() === entity.name
+        : type === 'artist' ? getArtistNames(row).includes(entity.name)
             : row[type === 'track' ? 'trackName' : 'albumName']?.trim() === entity.name
                 && (type === 'album' ? (row.artistName || '').trim() : row.artistName || '') === entity.artistName;
     const aRows = music.filter(row => matches(row, a)).sort((x, y) => x.ts - y.ts);
@@ -1252,8 +1283,8 @@ export function calculateArtistComparison(data, artistA, artistB, options = {}) 
     const customWeights = options.weights || {};
 
     const music = (data || []).filter(d => !d.isPodcast && d.trackName);
-    const aRows = music.filter(d => d.artistName === cleanA);
-    const bRows = music.filter(d => d.artistName === cleanB);
+    const aRows = music.filter(d => getArtistNames(d).includes(cleanA));
+    const bRows = music.filter(d => getArtistNames(d).includes(cleanB));
     if (!aRows.length || !bRows.length) return null;
 
     const allDates = [...new Set(music.map(d => d.date))].sort();
@@ -1738,18 +1769,18 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
     const music = data.filter(d => !d.isPodcast && d.trackName);
     if (!music.length) return null;
 
-    const getKey = (d) => {
+    const getKeys = (d) => {
         if (mode === 'artists') {
-            return d.artistName ? String(d.artistName).trim() : '';
+            return getArtistNames(d);
         }
         if (mode === 'tracks') {
             const t = d.trackName ? String(d.trackName).trim() : '';
             const a = d.artistName ? String(d.artistName).trim() : '';
-            return t ? `${t}|||${a}` : '';
+            return t ? [`${t}|||${a}`] : [];
         }
         const al = d.albumName ? String(d.albumName).trim() : '';
         const a = d.artistName ? String(d.artistName).trim() : '';
-        return al ? `${al}|||${a}` : '';
+        return al ? [`${al}|||${a}`] : [];
     };
 
     const getLabel = (key) => {
@@ -1761,13 +1792,15 @@ export function calculateF1Championship(data, mode = 'artists', selectedYear = n
     const weekMap = {};
     music.forEach(d => {
         const wk = getStartOfWeek(d.ts);
-        const key = getKey(d);
-        if (!key) return;
+        const keys = getKeys(d);
+        if (!keys.length) return;
         if (!weekMap[wk]) weekMap[wk] = {};
-        if (!weekMap[wk][key]) weekMap[wk][key] = { totalMinutes: 0, plays: 0, bestSessionMinutes: 0 };
-        weekMap[wk][key].totalMinutes += d.durationMin;
-        weekMap[wk][key].plays += 1;
-        weekMap[wk][key].bestSessionMinutes = Math.max(weekMap[wk][key].bestSessionMinutes, d.durationMin);
+        keys.forEach(key => {
+            if (!weekMap[wk][key]) weekMap[wk][key] = { totalMinutes: 0, plays: 0, bestSessionMinutes: 0 };
+            weekMap[wk][key].totalMinutes += d.durationMin;
+            weekMap[wk][key].plays += 1;
+            weekMap[wk][key].bestSessionMinutes = Math.max(weekMap[wk][key].bestSessionMinutes, d.durationMin);
+        });
     });
 
     const years = [...new Set(music.map(d => d.year))].sort((a, b) => a - b);
@@ -2057,7 +2090,7 @@ export function calculateDayDetail(dateKey, fullData) {
         totalMinutes: Math.round(totalMinutes),
         skipRate: ((entries.filter(entry => entry.skipped).length / entries.length) * 100).toFixed(1),
         uniqueTracks: new Set(music.map(entry => JSON.stringify([entry.trackName, entry.artistName]))).size,
-        uniqueArtists: new Set(music.map(entry => entry.artistName).filter(Boolean)).size,
+        uniqueArtists: new Set(music.flatMap(getArtistNames)).size,
         firstPlay: time(entries[0].ts),
         lastPlay: time(entries[entries.length - 1].ts),
         podcastPlays: entries.filter(entry => entry.isPodcast).length,
@@ -2110,7 +2143,7 @@ export function calculateDetailEvolution(name, type, extra, fullData, granularit
     }
     const overall = summarize(calculateTopItems(music, keys[type], 'plays', Infinity));
     const entityEntries = music.filter(entry => type === 'artist'
-        ? (entry.artistName || '').trim() === name.trim()
+        ? getArtistNames(entry).includes(name.trim())
         : (entry[keys[type]] || '').trim() === name.trim() && (entry.artistName || '').trim() === (extra || '').trim());
     overall.activeDays = new Set(entityEntries.map(entry => formatLocalDate(new Date(entry.ts)))).size;
     const periods = [];
@@ -2195,7 +2228,7 @@ export function calculateTrackDetail(trackName, artistName, fullData) {
 }
 
 export function calculateArtistDetail(artistName, fullData) {
-    const d = fullData.filter(e => e.artistName === artistName && !e.isPodcast);
+    const d = fullData.filter(e => getArtistNames(e).includes(artistName) && !e.isPodcast);
     if (!d.length) return null;
 
     const totalPlays = d.length;
@@ -2425,10 +2458,10 @@ export function calculateWrappedStats(year, fullData) {
 
     const prevData = fullData.filter(d => d.year < year && !d.isPodcast);
     const prevTracks = new Set(prevData.filter(d => d.trackName).map(d => JSON.stringify([d.trackName, d.artistName])));
-    const prevArtists = new Set(prevData.map(d => d.artistName).filter(Boolean));
+    const prevArtists = new Set(prevData.flatMap(getArtistNames));
 
     const uniqueTracks = new Set(yearData.map(d => JSON.stringify([d.trackName, d.artistName])));
-    const uniqueArtists = new Set(yearData.map(d => d.artistName).filter(Boolean));
+    const uniqueArtists = new Set(yearData.flatMap(getArtistNames));
     const uniqueAlbums = new Set(yearData.filter(d => d.albumName).map(d => JSON.stringify([d.albumName, d.artistName])));
 
     const isFirst = prevArtists.size === 0;
@@ -2475,7 +2508,7 @@ export function calculateWrappedStats(year, fullData) {
     const prevSkipRate = prevYearData.length ? (prevSkipped / prevYearData.length) * 100 : null;
     const prevMinutes = prevYearData.reduce((s, d) => s + d.durationMin, 0);
     const prevPlays = prevYearData.length;
-    const prevArtistsCount = new Set(prevYearData.map(d => d.artistName).filter(Boolean)).size;
+    const prevArtistsCount = new Set(prevYearData.flatMap(getArtistNames)).size;
     const currentMinutes = yearData.reduce((s, d) => s + d.durationMin, 0);
     const currentPlays = yearData.length;
     const currentArtists = uniqueArtists.size;
@@ -2560,7 +2593,7 @@ export function calculateWrappedStats(year, fullData) {
     const seenArtists = new Set(prevArtists);
     const monthlyNewArtists = Array(12).fill(0);
     for (let m = 0; m < 12; m++) {
-        const monthArtists = new Set(yearData.filter(d => d.month === m).map(d => d.artistName).filter(Boolean));
+        const monthArtists = new Set(yearData.filter(d => d.month === m).flatMap(getArtistNames));
         monthArtists.forEach(a => {
             if (!seenArtists.has(a)) {
                 monthlyNewArtists[m] += 1;

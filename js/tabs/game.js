@@ -235,12 +235,13 @@ function renderGuessYear() {
     };
     const counts = new Map();
     data.forEach(d => {
-        const val = gameMode === 'artists' ? d.artistName : gameMode === 'albums' ? d.albumName : d.trackName;
-        if (!val) return;
-        const key = itemKey(val, d.artistName);
-        if (!counts.has(key)) counts.set(key, new Map());
-        const years = counts.get(key);
-        years.set(d.year, (years.get(d.year) || 0) + 1);
+        const values = gameMode === 'artists' ? store.getArtistNames(d) : [gameMode === 'albums' ? d.albumName : d.trackName];
+        values.filter(Boolean).forEach(val => {
+            const key = itemKey(val, d.artistName);
+            if (!counts.has(key)) counts.set(key, new Map());
+            const years = counts.get(key);
+            years.set(d.year, (years.get(d.year) || 0) + 1);
+        });
     });
     const eligible = topItems.map(item => ({ item, years: [...(counts.get(itemKey(item.name, item.artistName)) || new Map())].sort((a, b) => b[1] - a[1]) }))
         .filter(candidate => candidate.years.length >= 2 && candidate.years[0][1] > candidate.years[1][1]);

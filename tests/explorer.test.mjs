@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { formatDateTime } from '../js/utils.js';
+import * as store from '../js/store.js';
 
 const source = readFileSync(new URL('../js/tabs/explorer.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '')
@@ -20,7 +21,7 @@ function explorer(data) {
     let blob;
     const link = { click() {} };
     const context = {
-        Blob, formatDateTime,
+        Blob, formatDateTime, store,
         URL: { createObjectURL(value) { blob = value; return 'blob:test'; }, revokeObjectURL() {} },
         document: { createElement: () => link }
     };
