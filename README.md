@@ -432,7 +432,7 @@ Filtered music events and sessionized sequence data.
 - abandoned tracks: high skip rate with minimum play count
 - replay kings: same track repeated >= 3 times/day
 - chain transitions: previous-to-next changes within <= 30 min timestamp gaps; song/album identities include artists. Percentages use outgoing changes from that source, excluding repeats, not all plays. Album changes do not imply completion.
-- transition tree: counts contiguous paths in the filtered music within the same sessions, not independent pairwise predictions. Each percentage uses all observed outgoing changes after that exact path, including branches outside the displayed top five; session endings, missing items and immediate repeats are excluded. Artist nodes use Spotify's recorded credit.
+- transition tree: displays connected nodes from top to bottom; scroll horizontally for wider trees. It counts contiguous paths in the filtered music within the same sessions, not independent pairwise predictions. Each percentage uses all observed outgoing changes after that exact path, including branches outside the displayed top five; session endings, missing items and immediate repeats are excluded. Artist nodes use Spotify's recorded credit.
 - sessionization: contiguous plays under the same threshold, including single-play sessions; duration is summed listened minutes, not elapsed time
 
 ### Interactivity

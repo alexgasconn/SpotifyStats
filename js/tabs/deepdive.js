@@ -95,7 +95,7 @@ export function renderDeepDiveTab() {
         <div class="deepdive-grid">${rhythm}${snapshot}</div>
         <section class="deepdive-section"><h3>Songs &amp; artists</h3><p class="insight-desc">Long-term listening, daily repeats and skip patterns.</p><div class="deepdive-grid">${loyalty}${repeats}${skipped}</div>
             <section class="insight-card deepdive-tree-panel"><h4>Transition tree</h4>
-                <p class="insight-desc">Explore up to 3 consecutive changes in filtered music within sessions (consecutive plays no more than 30 minutes apart). Each branch shows its share of observed outgoing changes after that exact path; session endings, missing items and immediate repeats are excluded. Only the 5 most frequent branches per node are shown, but percentages include all outgoing changes. Artists use Spotify's recorded credit.</p>
+                <p class="insight-desc">Explore up to 3 consecutive changes in filtered music within sessions (consecutive plays no more than 30 minutes apart). Each branch shows its share of observed outgoing changes after that exact path; session endings, missing items and immediate repeats are excluded. Only the 5 most frequent branches per node are shown, but percentages include all outgoing changes. Artists use Spotify's recorded credit. Scroll horizontally to explore wider trees.</p>
                 <div class="deepdive-tree-controls">
                     <label for="deepdive-tree-type">Item type<select id="deepdive-tree-type" class="mini-select">${[['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums']].map(([value, label]) => `<option value="${value}"${treeType === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
                     <label for="deepdive-tree-search">Search starting item<input id="deepdive-tree-search" type="search" value="${escAttr(treeSearch)}" placeholder="Search by name or artist"></label>
@@ -157,6 +157,8 @@ export function renderDeepDiveTab() {
             ? buildTransitionTree(root, store.calculateTransitionTree(sessions, treeType, root.key), treeType)
             : '<p class="insight-desc">Choose a starting item to explore its transitions.</p>';
         bindDetails(treeContainer);
+        const viewport = treeContainer.querySelector('.deepdive-tree-scroll');
+        if (viewport) viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
     }
     function updateTreeOptions() {
         const query = treeSearch.trim().toLocaleLowerCase();
@@ -215,7 +217,11 @@ function buildTransitionTree(root, tree, type) {
             ${branches(child)}
         </li>`).join('')}</ul>`;
     }
-    return `<div class="deepdive-tree-root">${detailButton(root.name, type, root.artist, label(root))}</div>${tree.children.length ? `<div class="deepdive-tree-branches">${branches(tree)}</div>` : '<p class="insight-desc">No qualifying next changes for this item within the current filters.</p>'}`;
+    return `<div class="deepdive-tree-scroll" role="region" aria-label="Transition tree" tabindex="0">
+        <ul class="deepdive-tree"><li>
+            <div class="deepdive-tree-root">${detailButton(root.name, type, root.artist, label(root))}</div>
+            ${branches(tree)}
+        </li></ul></div>${tree.children.length ? '' : '<p class="insight-desc">No qualifying next changes for this item within the current filters.</p>'}`;
 }
 
 function buildChainList(chains, type) {

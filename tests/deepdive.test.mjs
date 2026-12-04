@@ -93,7 +93,7 @@ function setup(data) {
         'deepdive-loyalty-metric', 'deepdive-loyalty-minimum', 'deepdive-loyalty-list', 'deepdive-tree-type',
         'deepdive-tree-search', 'deepdive-tree-root', 'deepdive-tree-options-note', 'deepdive-tree']) {
         elements.set(id, { id, listeners: {}, open: false, innerHTML: '', value: id === 'deepdive-loyalty-metric' ? 'plays' : id === 'deepdive-loyalty-minimum' ? '0' : '',
-            addEventListener(type, handler) { this.listeners[type] = handler; }, querySelectorAll: () => [],
+            addEventListener(type, handler) { this.listeners[type] = handler; }, querySelector: () => null, querySelectorAll: () => [],
             setCustomValidity(message) { this.validationMessage = message; }, reportValidity() {} });
     }
     const container = { innerHTML: '', querySelector: selector => elements.get(selector.slice(1)),
@@ -119,6 +119,8 @@ test('Deep Dive controls update yearly thresholds and searchable tree, preservin
     assert.doesNotMatch(get('tree-root').innerHTML, /Other/);
     const root = store.getTransitionEntity(entry(0, 'Root', 'A'), 'track').key;
     get('tree-root').listeners.change({ target: { value: root } });
+    assert.match(get('tree').innerHTML, /role="region" aria-label="Transition tree" tabindex="0"/);
+    assert.match(get('tree').innerHTML, /<ul class="deepdive-tree"><li>[\s\S]*deepdive-tree-root[\s\S]*<ul><li>[\s\S]*deepdive-tree-node[\s\S]*<ul><li>/);
     assert.match(get('tree').innerHTML, /Other/);
     assert.match(get('tree').innerHTML, /100%/);
     assert.match(get('tree').innerHTML, /Last/);
