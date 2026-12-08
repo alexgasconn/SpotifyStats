@@ -305,8 +305,10 @@ Read from upload settings and injected into store config:
 - Timeline chart (daily/weekly/monthly/yearly), defaulting to **plays**, with **plays / minutes / points** selection
 - Top tracks/artists/albums tables with sortable metrics and top-N controls; full titles wrap instead of being truncated, and comparison bars sit below titles
 - The same quick-facts cards, placed after the timeline and rankings
-- Three latest-period music cards: artist gaining the most listening share (percentage-point change), most-played song and its share, and artist leader changes. Week/month/year selection uses the latest imported music timestamp, not today's date; ties and missing previous periods are explicit.
-- An expandable **Top 10 ranking changes** table for songs/artists/albums, plays/minutes/points, and all-time or annual snapshots. **Accumulated rankings** is the default; **Period vs previous period** is also available.
+- Latest-period insights use the latest filtered music timestamp, not today's date; ties and missing previous periods are explicit.
+- Visual **Top 3 artist share gains and losses** in the latest week/month/year, with green/red arrows and percentage-point changes. The current obsession and leader-change cards remain available.
+- Expandable **Ranking movers** show the top three rises and falls in both the selected calendar period and accumulated all-time rankings. Highlights require a top-25 rank before or after the change, so movements such as #300 to #110 are excluded. Former leaders disappearing from a period ranking are included as **Out**; new items without a previous rank stay in the optional Top 10 snapshot table rather than receiving an invented rank gain.
+- Song/artist/album and plays/minutes/points selectors apply to both visual ranking comparisons. Annual snapshot and table-comparison controls remain available; the all-time highlights always use the latest filtered snapshot.
 
 ### Data used
 

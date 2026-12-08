@@ -59,6 +59,23 @@ function bindOverviewDetails(root) {
     }));
 }
 
+function buildMovementList(title, items, type, direction, baselineAvailable, share = false) {
+    const color = direction === 'up' ? 'ranking-up' : 'ranking-down';
+    const arrow = direction === 'up' ? '▲' : '▼';
+    return `<section class="overview-movers-card"><h4 class="${color}">${arrow} ${title}</h4>
+        ${items.length ? `<ol class="overview-movers-list">${items.map(item => {
+            const value = share ? `${item.gain > 0 ? '+' : ''}${item.gain.toFixed(1)} pp`
+                : item.movement === 'out' ? 'Out' : `${item.change > 0 ? '+' : ''}${item.change}`;
+            const note = share ? `${item.previousShare.toFixed(1)}% → ${item.share.toFixed(1)}% of music plays`
+                : `#${item.previousRank} → ${item.rank === null ? 'Not ranked' : `#${item.rank}`}`;
+            return `<li><button type="button" class="overview-mover" data-detail-type="${type}" data-detail-name="${escAttr(item.name)}" data-detail-extra="${escAttr(item.artistName || '')}">
+                <span class="overview-mover-name"><strong>${esc(item.name)}</strong>${type !== 'artist' ? `<small>${esc(item.artistName || '')}</small>` : ''}<small>${note}</small></span>
+                <span class="overview-mover-badge ${color}">${arrow} ${value}${share || item.movement === 'out' ? '' : `<small>${Math.abs(item.change) === 1 ? 'position' : 'positions'}</small>`}</span>
+            </button></li>`;
+        }).join('')}</ol>` : `<p class="overview-chart-note">${baselineAvailable ? 'No comparable movements among relevant items.' : 'No previous ranking data to compare.'}</p>`}
+    </section>`;
+}
+
 function renderRecentListening(data) {
     const section = document.getElementById('overview-recent');
     if (!section) return;
@@ -71,17 +88,15 @@ function renderRecentListening(data) {
         const tag = entity ? 'button' : 'div';
         return `<${tag} class="overview-recent-card" ${attrs}><span>${label}</span><strong>${esc(entity?.name || emptyTitle)}</strong><small>${description}</small></${tag}>`;
     };
-    cards.innerHTML = card('On the rise', insights.rising, 'artist',
-        insights.rising ? `+${insights.rising.gain.toFixed(1)} percentage points of music plays vs previous ${recentPeriod}`
-            : insights.baselineAvailable ? 'No artist gained listening share.' : 'No listening in the preceding calendar period.',
-        insights.baselineAvailable ? 'No increase' : 'No previous period data')
+    cards.innerHTML = buildMovementList('Top 3 artist share gains', insights.risers, 'artist', 'up', insights.baselineAvailable, true)
+        + buildMovementList('Top 3 artist share losses', insights.fallers, 'artist', 'down', insights.baselineAvailable, true)
         + card('Your obsession', insights.obsession, 'track', insights.obsession ? `${insights.obsession.share.toFixed(1)}% of music plays in this ${recentPeriod} · ${insights.obsession.plays.toLocaleString()} plays · ${esc(insights.obsession.artistName)}` : '', 'No song data')
         + card('Leader change', insights.leader, 'artist', insights.tiedLeaders ? 'Several artists share first place; no unique leader.'
             : !insights.baselineAvailable ? 'No previous period data to establish a change.'
                 : insights.leaderChanged ? `New #1 by plays. Previously: ${esc(insights.previousLeaders.join(', '))}` : 'Still #1 by plays; no leader change.',
         insights.tiedLeaders ? 'Tied at #1' : 'No artist data');
     bindOverviewDetails(cards);
-    document.getElementById('overview-recent-note').textContent = `By music plays, within dashboard filters. Latest data: ${formatDate(insights.asOf)}. Current ${recentPeriod}: ${formatDate(insights.start)} through that date; compared with the preceding calendar ${recentPeriod} starting ${formatDate(insights.previousStart)}. Period lengths may differ.`;
+    document.getElementById('overview-recent-note').textContent = `By music plays, within dashboard filters. Latest data: ${formatDate(insights.asOf)}. Current ${recentPeriod}: ${formatDate(insights.start)} through that date; compared with the preceding calendar ${recentPeriod} starting ${formatDate(insights.previousStart)}. Biggest share gains and losses among artists ranked in the top 25 before or after. pp = percentage points, not percentage growth. Period lengths may differ.`;
     const details = document.getElementById('overview-ranking-changes');
     const yearSelect = document.getElementById('overview-ranking-year');
     const years = [...new Set(data.filter(row => !row.isPodcast && row.trackName).map(row => row.year))].sort((a, b) => b - a);
@@ -92,12 +107,26 @@ function renderRecentListening(data) {
         const result = store.calculateRankingMovement(data, rankingEntity, rankingMetric, {
             period: recentPeriod, mode: rankingMode, year: rankingYear === 'all' ? null : Number(rankingYear)
         });
+        const type = { artistName: 'artist', trackName: 'track', albumName: 'album' }[rankingEntity];
+        const periodResult = rankingMode === 'period' ? result : store.calculateRankingMovement(data, rankingEntity, rankingMetric, {
+            period: recentPeriod, mode: 'period', year: rankingYear === 'all' ? null : Number(rankingYear)
+        });
+        const allTimeResult = rankingMode === 'accumulated' && rankingYear === 'all' ? result
+            : store.calculateRankingMovement(data, rankingEntity, rankingMetric, { period: recentPeriod });
+        const highlights = document.getElementById('overview-ranking-highlights');
+        highlights.innerHTML = [[`This ${recentPeriod} vs previous ${recentPeriod}`, periodResult], ['All-time ranking movement', allTimeResult]]
+            .map(([title, movement]) => `<section class="overview-movement-scope"><h4>${title}</h4>
+                <p class="overview-chart-note">${movement.mode === 'period' ? `Period starting ${formatDate(movement.start)}, as of ${formatDate(movement.asOf)}.` : `Accumulated through ${formatDate(movement.asOf)}, compared with the ranking before ${formatDate(movement.start)}.`}</p>
+                <div class="overview-movement-columns">
+                    ${buildMovementList('Top 3 rises', movement.risers, type, 'up', movement.baselineAvailable)}
+                    ${buildMovementList('Top 3 falls', movement.fallers, type, 'down', movement.baselineAvailable)}
+                </div></section>`).join('');
+        bindOverviewDetails(highlights);
         const note = rankingMode === 'accumulated'
             ? `Accumulated ${rankingYear === 'all' ? 'all-time' : rankingYear} ranking at ${formatDate(result.asOf)} vs the snapshot before ${formatDate(result.start)}.`
             : `Calendar ${recentPeriod} starting ${formatDate(result.start)} through ${formatDate(result.asOf)} vs the preceding ${recentPeriod} starting ${formatDate(result.previousStart)}. Year selection sets the snapshot date; comparisons can cross year boundaries.`;
-        document.getElementById('overview-ranking-note').textContent = `${note} Equal values share a rank. New = absent from the previous ranking; n/a = no baseline. ${rankingMetric === 'points' ? 'Top list points are recalculated within each snapshot; boundary weeks may be partial.' : ''}`;
+        document.getElementById('overview-ranking-note').textContent = `${note} Highlights require a top 25 position before or after; declines include items no longer ranked. Gains need a previous rank; new entries are listed in the top 10 table. Equal values share a rank. New = absent from the previous ranking; n/a = no baseline. ${rankingMetric === 'points' ? 'Top list points are recalculated within each snapshot; boundary weeks may be partial.' : ''}`;
         document.getElementById('overview-ranking-caption').textContent = `Top 10 by ${rankingMetric} · ${rankingMode === 'accumulated' ? 'Accumulated' : 'Period comparison'}`;
-        const type = { artistName: 'artist', trackName: 'track', albumName: 'album' }[rankingEntity];
         const rows = document.getElementById('overview-ranking-rows');
         rows.innerHTML = result.items.length ? result.items.map(item => {
             const change = item.movement === 'new' ? 'New' : item.movement === 'no-baseline' ? 'n/a' : item.change > 0 ? `+${item.change}` : item.change < 0 ? String(item.change) : '=';

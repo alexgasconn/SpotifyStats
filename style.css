@@ -1115,6 +1115,114 @@ button.overview-recent-card {
     color: var(--green);
 }
 
+.overview-movers-card {
+    padding: 0.9rem;
+    background: var(--dark);
+    border: 1px solid var(--gray);
+    border-radius: var(--radius);
+    min-width: 0;
+}
+
+.overview-movers-card h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.85rem;
+}
+
+.overview-movers-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.overview-movers-list li + li {
+    border-top: 1px solid var(--gray);
+}
+
+.overview-mover {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.7rem 0;
+    background: none;
+    border: 0;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.overview-mover:hover .overview-mover-name strong {
+    text-decoration: underline;
+}
+
+.overview-mover-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.overview-mover-name strong {
+    font-size: 0.88rem;
+}
+
+.overview-mover small {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.73rem;
+    margin-top: 0.25rem;
+}
+
+.overview-mover-badge {
+    flex-shrink: 0;
+    padding: 0.4rem 0.55rem;
+    border-radius: 8px;
+    background: rgba(29, 185, 84, 0.1);
+    font-size: 0.9rem;
+    font-weight: 700;
+    text-align: center;
+}
+
+.overview-mover-badge.ranking-down {
+    background: rgba(255, 140, 148, 0.1);
+}
+
+.overview-ranking-highlights,
+.overview-movement-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 0.75rem;
+}
+
+.overview-movement-scope {
+    min-width: 0;
+    padding: 0.85rem;
+    border: 1px solid var(--gray);
+    border-radius: var(--radius);
+}
+
+.overview-movement-scope > h4 {
+    margin-bottom: 0.4rem;
+}
+
+.overview-ranking-table-details {
+    margin-top: 0.75rem;
+}
+
+.overview-ranking-table-details > summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    padding: 0.5rem 0;
+}
+
+.overview-recent .ranking-up {
+    color: var(--green);
+}
+
+.overview-recent .ranking-down {
+    color: #ff8c94;
+}
+
 .overview-ranking-changes {
     margin-top: 0.75rem;
 }

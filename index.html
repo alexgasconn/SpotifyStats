@@ -346,17 +346,20 @@
                         <p id="overview-recent-note" class="overview-chart-note"></p>
                         <div id="overview-recent-cards" class="overview-recent-cards"></div>
                         <details id="overview-ranking-changes" class="overview-ranking-changes">
-                            <summary>Top 10 ranking changes</summary>
+                            <summary>Ranking movers · Top 25 highlights</summary>
                             <div class="overview-ranking-controls">
-                                <label for="overview-ranking-mode">Compare<select id="overview-ranking-mode" class="mini-select"><option value="accumulated">Accumulated rankings</option><option value="period">Period vs previous period</option></select></label>
+                                <label for="overview-ranking-mode">Table comparison<select id="overview-ranking-mode" class="mini-select"><option value="accumulated">Accumulated rankings</option><option value="period">Period vs previous period</option></select></label>
                                 <label for="overview-ranking-year">Ranking / snapshot<select id="overview-ranking-year" class="mini-select"><option value="all">All time</option></select></label>
                                 <label for="overview-ranking-entity">Entities<select id="overview-ranking-entity" class="mini-select"><option value="artistName">Artists</option><option value="trackName">Songs</option><option value="albumName">Albums</option></select></label>
                                 <label for="overview-ranking-metric">Rank by<select id="overview-ranking-metric" class="mini-select"><option value="plays">Plays</option><option value="minutes">Minutes</option><option value="points">Points</option></select></label>
                             </div>
                             <p id="overview-ranking-note" class="overview-chart-note"></p>
+                            <div id="overview-ranking-highlights" class="overview-ranking-highlights"></div>
+                            <details class="overview-ranking-table-details"><summary>Top 10 snapshot table</summary>
                             <div class="overview-ranking-table-wrap" tabindex="0" role="region" aria-label="Scrollable ranking changes">
                                 <table class="overview-ranking-table"><caption id="overview-ranking-caption"></caption><thead><tr><th scope="col">Rank</th><th scope="col">Change</th><th scope="col">Name</th><th scope="col">Previous</th><th scope="col">Value</th></tr></thead><tbody id="overview-ranking-rows"></tbody></table>
                             </div>
+                            </details>
                         </details>
                     </section>
                     <div class="charts-grid">

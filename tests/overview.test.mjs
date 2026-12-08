@@ -82,7 +82,7 @@ function overview(data) {
     for (const id of ['kpi-grid', 'overview-fun-facts', 'timeline-metric-note', 'timeline-metric', 'tracks-sort-by', 'artists-sort-by', 'albums-sort-by',
         'overview-recent', 'overview-recent-cards', 'overview-recent-note', 'overview-recent-period',
         'overview-ranking-changes', 'overview-ranking-year', 'overview-ranking-mode', 'overview-ranking-entity',
-        'overview-ranking-metric', 'overview-ranking-note', 'overview-ranking-caption', 'overview-ranking-rows']) make(id);
+        'overview-ranking-metric', 'overview-ranking-note', 'overview-ranking-caption', 'overview-ranking-rows', 'overview-ranking-highlights']) make(id);
     const buttons = (values, key) => {
         const result = values.map(value => {
             const button = make();
@@ -243,6 +243,48 @@ test('movement compares full rankings, shares tied ranks, and handles Monday/yea
     assert.throws(() => store.calculateRankingMovement(data, 'trackName', 'plays', { mode: 'invalid' }), /Unsupported ranking mode/);
 });
 
+test('ranking highlights select three relevant rises and falls across the full ranking, including exits', () => {
+    const previous = Array.from({ length: 300 }, (_, i) =>
+        entry('2025-01-01', `Song ${i + 1}`, 300 - i, { artistName: `Artist ${i + 1}` }));
+    const current = previous.slice(1).map(row => entry('2025-02-01', row.trackName, row.durationMin, { artistName: row.artistName }));
+    for (const [name, minutes] of [['Artist 30', 350], ['Artist 40', 340], ['Artist 50', 330], ['Artist 300', 189], ['Artist 2', 20]]) {
+        current.find(row => row.artistName === name).durationMin = minutes;
+    }
+    const result = store.calculateRankingMovement([...previous, ...current], 'artistName', 'minutes', { mode: 'period' });
+    assert.deepEqual(result.risers.map(row => row.name), ['Artist 50', 'Artist 40', 'Artist 30']);
+    assert.equal(result.risers.some(row => row.name === 'Artist 300'), false);
+    const lowRank = store.calculateRankingMovement([...previous, ...current], 'artistName', 'minutes', { mode: 'period', topN: Infinity })
+        .items.find(row => row.name === 'Artist 300');
+    assert.equal(lowRank.previousRank, 300);
+    assert.equal(lowRank.rank, 110);
+    assert.equal(result.fallers.length, 3);
+    assert.equal(result.fallers[0].name, 'Artist 1');
+    assert.equal(result.fallers[0].movement, 'out');
+    assert.equal(result.fallers[0].rank, null);
+    assert.equal(result.fallers[1].name, 'Artist 2');
+    assert.ok(result.fallers[1].rank > 25);
+    assert.equal(result.items.length, 10);
+    const absentBaseline = store.calculateRankingMovement(current, 'artistName', 'minutes', { mode: 'period' });
+    assert.deepEqual(absentBaseline.risers, []);
+    assert.deepEqual(absentBaseline.fallers, []);
+});
+
+test('share highlights include three gains and losses, with disappeared artists falling to zero', () => {
+    const previous = [['A', 40], ['B', 30], ['C', 20], ['D', 5], ['E', 3], ['F', 2]];
+    const current = [['A', 5], ['B', 4], ['D', 40], ['E', 30], ['F', 21]];
+    const data = [...previous.flatMap(([name, count]) => repeat(count, entry('2025-01-01', name, 2, { artistName: name }))),
+        ...current.flatMap(([name, count]) => repeat(count, entry('2025-02-01', name, 2, { artistName: name })))];
+    const result = store.calculateRecentListeningInsights(data);
+    assert.deepEqual(result.risers.map(row => [row.name, row.gain]), [['D', 35], ['E', 27], ['F', 19]]);
+    assert.deepEqual(result.fallers.map(row => [row.name, row.gain]), [['A', -35], ['B', -26], ['C', -20]]);
+    assert.equal(result.fallers[2].share, 0);
+    const app = overview(data);
+    const cards = app.get('overview-recent-cards').innerHTML;
+    assert.equal((cards.match(/class="overview-mover"/g) || []).length, 6);
+    assert.match(cards, /ranking-up[^>]*>▲ \+35.0 pp/);
+    assert.match(cards, /ranking-down[^>]*>▼ -35.0 pp/);
+});
+
 test('recent cards use listening share rather than raw growth, handle ties and do not skip missing previous periods', () => {
     const data = [
         ...repeat(8, entry('2025-01-01', 'A', 2, { artistName: 'A' })),
@@ -267,13 +309,17 @@ test('recent cards use listening share rather than raw growth, handle ties and d
     assert.equal(store.calculateRecentListeningInsights([{ ...data[0], isPodcast: true }]), null);
 });
 
-test('Overview shows three cards and lazily renders configurable movement rankings without resetting choices', () => {
+test('Overview shows visual share movers and both configurable ranking comparisons without resetting choices', () => {
     const app = overview([entry('2024-12-01'), entry('2025-01-01'), entry('2025-02-01', 'New')]);
-    assert.equal((app.get('overview-recent-cards').innerHTML.match(/class="overview-recent-card"/g) || []).length, 3);
+    assert.equal((app.get('overview-recent-cards').innerHTML.match(/class="overview-recent-card"/g) || []).length, 2);
+    assert.match(app.get('overview-recent-cards').innerHTML, /Top 3 artist share gains/);
+    assert.match(app.get('overview-recent-cards').innerHTML, /Top 3 artist share losses/);
     assert.equal(app.get('overview-ranking-mode').value, 'accumulated');
     assert.equal(app.get('overview-ranking-rows').innerHTML, '');
     app.get('overview-ranking-changes').open = true;
     app.get('overview-ranking-changes').fire('toggle');
+    assert.match(app.get('overview-ranking-highlights').innerHTML, /All-time ranking movement/);
+    assert.match(app.get('overview-ranking-highlights').innerHTML, /This month vs previous month/);
     assert.match(app.get('overview-ranking-caption').textContent, /Accumulated/);
     for (const period of ['week', 'month', 'year']) {
         app.change('overview-recent-period', period);

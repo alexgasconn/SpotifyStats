@@ -157,7 +157,7 @@ Top items supports scoring by plays, minutes, and F1 points.
 
 - calculateAggregatedTimeline(data, unit, metric = 'minutes')
 - calculateRecentListeningInsights(data, period = 'month'): latest calendar-period artist share gains, top song share, and untied artist leader changes; missing preceding periods have no baseline.
-- calculateRankingMovement(data, key, metric, options): full-library competition ranks before/after a calendar cutoff, default accumulated mode, optional period mode and annual snapshot. Only truncate to Top 10 after computing current and previous full rankings.
+- calculateRankingMovement(data, key, metric, options): competition ranks within filtered music before/after a calendar cutoff, default accumulated mode, optional period mode and annual snapshot. Preserve the current top-N table; separately return up to three rises/falls among items ranked top 25 before or after, including previous-only items as unranked exits.
 - calculateSkipRateTrend(data, unit)
 - calculateTemporalDistribution(data, groupBy)
 - calculateSeasonDistribution(data)

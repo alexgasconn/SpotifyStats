@@ -497,6 +497,10 @@ function rankedMusicItems(data, key, metric) {
     });
 }
 
+function isRelevantMovement(rank, previousRank) {
+    return (rank !== null && rank <= 25) || (previousRank !== null && previousRank <= 25);
+}
+
 export function calculateRankingMovement(data, key = 'artistName', metric = 'plays', options = {}) {
     const { period = 'month', mode = 'accumulated', year = null, topN = 10 } = options;
     if (!['trackName', 'artistName', 'albumName'].includes(key)) throw new Error(`Unsupported ranking entity: ${key}`);
@@ -512,12 +516,26 @@ export function calculateRankingMovement(data, key = 'artistName', metric = 'pla
     const currentRows = music.filter(row => row.ts <= asOf && (mode === 'period' ? row.ts >= start : !annualStart || row.ts >= annualStart));
     const previousRows = music.filter(row => row.ts < start && (mode === 'period' ? row.ts >= previousStart : !annualStart || row.ts >= annualStart));
     const previous = new Map(rankedMusicItems(previousRows, key, metric).map(row => [row.key, row]));
-    const items = rankedMusicItems(currentRows, key, metric).slice(0, topN).map(item => {
+    const current = rankedMusicItems(currentRows, key, metric);
+    const movements = current.map(item => {
         const old = previous.get(item.key);
         return { ...item, previousRank: old?.rank ?? null, change: old ? old.rank - item.rank : null, movement: old ? 'ranked' : previous.size ? 'new' : 'no-baseline' };
     });
+    const currentKeys = new Set(current.map(item => item.key));
+    previous.forEach(old => {
+        if (!currentKeys.has(old.key)) movements.push({ ...old, [metric]: 0, rank: null,
+            previousRank: old.rank, change: null, movement: 'out' });
+    });
+    const relevant = movements.filter(item => isRelevantMovement(item.rank, item.previousRank));
+    const risers = relevant.filter(item => item.change > 0)
+        .sort((a, b) => b.change - a.change || a.rank - b.rank || a.name.localeCompare(b.name)).slice(0, 3);
+    const fallers = relevant.filter(item => item.change < 0 || item.movement === 'out')
+        .sort((a, b) => Number(b.movement === 'out') - Number(a.movement === 'out')
+            || (a.movement === 'out' ? a.previousRank - b.previousRank : a.change - b.change)
+            || a.name.localeCompare(b.name)).slice(0, 3);
     return {
-        items, asOf: formatLocalDate(new Date(asOf)), start: formatLocalDate(start),
+        items: movements.slice(0, current.length).slice(0, topN), risers, fallers,
+        asOf: formatLocalDate(new Date(asOf)), start: formatLocalDate(start),
         previousStart: formatLocalDate(previousStart), baselineAvailable: previous.size > 0,
         period, mode, year
     };
@@ -534,17 +552,26 @@ export function calculateRecentListeningInsights(data, period = 'month') {
     const current = rankedMusicItems(currentRows, 'artistName', 'plays');
     const previous = rankedMusicItems(previousRows, 'artistName', 'plays');
     const previousByKey = new Map(previous.map(row => [row.key, row]));
-    const risers = current.map(row => ({
-        ...row, share: row.plays / currentRows.length * 100,
-        previousShare: previousRows.length ? (previousByKey.get(row.key)?.plays || 0) / previousRows.length * 100 : null
-    })).map(row => ({ ...row, gain: row.previousShare === null ? null : row.share - row.previousShare }))
-        .filter(row => row.gain > 0).sort((a, b) => b.gain - a.gain || b.plays - a.plays || a.name.localeCompare(b.name));
+    const currentByKey = new Map(current.map(row => [row.key, row]));
+    const shares = [...new Set([...currentByKey.keys(), ...previousByKey.keys()])].map(key => {
+        const row = currentByKey.get(key), old = previousByKey.get(key);
+        return {
+            ...(row || old), rank: row?.rank ?? null, previousRank: old?.rank ?? null,
+            plays: row?.plays || 0, share: (row?.plays || 0) / currentRows.length * 100,
+            previousShare: previousRows.length ? (old?.plays || 0) / previousRows.length * 100 : null
+        };
+    }).map(row => ({ ...row, gain: row.previousShare === null ? null : row.share - row.previousShare }))
+        .filter(row => isRelevantMovement(row.rank, row.previousRank));
+    const risers = shares.filter(row => row.gain > 0)
+        .sort((a, b) => b.gain - a.gain || b.plays - a.plays || a.name.localeCompare(b.name)).slice(0, 3);
+    const fallers = shares.filter(row => row.gain < 0)
+        .sort((a, b) => a.gain - b.gain || a.previousRank - b.previousRank || a.name.localeCompare(b.name)).slice(0, 3);
     const song = calculateTopItems(currentRows, 'trackName', 'plays', 1)[0];
     const leaders = current.filter(row => row.rank === 1);
     const previousLeaders = previous.filter(row => row.rank === 1);
     return {
         asOf: formatLocalDate(new Date(asOf)), start: formatLocalDate(start), previousStart: formatLocalDate(previousStart),
-        baselineAvailable: previousRows.length > 0, rising: risers[0] || null,
+        baselineAvailable: previousRows.length > 0, rising: risers[0] || null, risers, fallers,
         obsession: song ? { ...song, share: song.plays / currentRows.length * 100 } : null,
         leader: leaders.length === 1 ? leaders[0] : null, tiedLeaders: leaders.length > 1,
         leaderChanged: previousRows.length > 0 && leaders.length === 1 && !previousLeaders.some(row => row.key === leaders[0].key),
