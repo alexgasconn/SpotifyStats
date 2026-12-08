@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { formatDate, readCalendarDate, setupCalendarInput } from '../js/utils.js';
 import { getArtistNames } from '../js/store.js';
+import { buildLibrarySearchIndex, searchLibrary } from '../js/library-search.js';
 
 const mainSource = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -12,7 +13,7 @@ const decode = value => value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').repl
 class Element {
     constructor(id) {
         this.id = id;
-        this.value = id === 'cfg-afk-mode' ? 'balanced' : id === 'cfg-skip-mode' ? 'both' : id.endsWith('-mode') ? 'include' : '';
+        this.value = id === 'library-search-type' ? 'all' : id === 'cfg-afk-mode' ? 'balanced' : id === 'cfg-skip-mode' ? 'both' : id.endsWith('-mode') ? 'include' : '';
         this.options = [];
         this.listeners = new Map();
         this.classList = { add() { }, remove() { }, toggle() { return false; } };
@@ -22,6 +23,7 @@ class Element {
     addEventListener(type, callback) {
         this.listeners.set(type, callback);
     }
+    focus() { }
     setCustomValidity(message) { this.validationMessage = message; }
     reportValidity() { return !this.validationMessage; }
     fire(type) {
@@ -70,7 +72,7 @@ async function dashboard(data = history) {
         addEventListener(type, callback) { if (type === 'DOMContentLoaded') callback(); }
     };
     const context = {
-        document, window: {}, console, formatDate, readCalendarDate, setupCalendarInput, getArtistNames,
+        document, window: {}, console, formatDate, readCalendarDate, setupCalendarInput, getArtistNames, buildLibrarySearchIndex, searchLibrary,
         setTimeout: callback => callback(),
         processSpotifyZip: async () => data
     };
@@ -82,6 +84,8 @@ async function dashboard(data = history) {
         'renderCalendarTab', 'renderForecastTab', 'resetForecast'
     ]) context[name] = () => { renders[name] = (renders[name] || 0) + 1; };
     context.podcasts = { renderPodcastUI() { } };
+    const details = [];
+    context.openDetail = (...args) => details.push(args);
     context.alert = message => { throw new Error(message); };
     vm.runInNewContext(mainSource, context);
 
@@ -96,6 +100,7 @@ async function dashboard(data = history) {
     return {
         get, upload,
         renders,
+        details,
         config: () => latestConfig,
         ids: () => Array.from(context.window.spotifyData.filtered, row => row.id),
         apply: () => get('apply-filter-btn').fire('click'),
@@ -117,6 +122,57 @@ async function dashboard(data = history) {
         }
     };
 }
+
+test('library search keeps artist-qualified songs and albums separate and credits collaborators', () => {
+    const data = [
+        { ...entry(1, 'ES', 'A', 'Shared album', 'Shared song'), artistNames: ['A', 'B'] },
+        entry(2, 'ES', 'C', 'Shared album', 'Shared song'),
+        { ...entry(3, 'ES', null, null, null), isPodcast: true }
+    ];
+    const index = buildLibrarySearchIndex(data);
+    assert.equal(searchLibrary(index, 'A').items[0].name, 'A');
+    assert.deepEqual(searchLibrary(index, 'SHARED SONG', 'track').items.map(item => item.artist), ['A', 'C']);
+    assert.deepEqual(searchLibrary(index, 'Shared album', 'album').items.map(item => item.artist), ['A', 'C']);
+    assert.equal(searchLibrary(index, 'B', 'artist').items[0].name, 'B');
+    assert.equal(searchLibrary(index, 'Shared song C', 'track').total, 1);
+    assert.equal(searchLibrary(index, '  ').total, 0);
+    const many = buildLibrarySearchIndex(Array.from({ length: 30 }, (_, i) => entry(i, 'ES', 'Artist', 'Album', `Song ${i}`)));
+    assert.equal(searchLibrary(many, 'Song', 'track').total, 30);
+    assert.equal(searchLibrary(many, 'Song', 'track').items.length, 20);
+});
+
+test('header search opens full-library details without changing filters and clears after a new upload', async () => {
+    const app = await dashboard();
+    app.select('artist', ['A']);
+    app.apply();
+    const input = app.get('library-search-input');
+    input.value = 'Third';
+    input.fire('input');
+    assert.match(app.get('library-search-list').innerHTML, /Third/);
+    app.get('library-search-list').listeners.get('click')({
+        target: { closest: () => ({ dataset: { libraryIndex: '0' } }) }
+    });
+    assert.deepEqual(Array.from(app.details[0].slice(0, 3)), ['Third', 'track', 'B']);
+    assert.equal(app.details[0][3].length, history.length);
+    assert.deepEqual(app.ids(), [1, 2]);
+    input.value = 'Missing';
+    input.fire('input');
+    assert.match(app.get('library-search-status').textContent, /No matching music/);
+    await app.upload([entry(6, 'ES', 'New artist', 'New album', 'New song')]);
+    assert.equal(input.value, '');
+    input.value = 'Third';
+    input.fire('input');
+    assert.equal(app.get('library-search-list').innerHTML, '');
+});
+
+test('header search escapes names before rendering results', async () => {
+    const app = await dashboard([entry(1, 'ES', 'A & B', 'Album', '<Song>')]);
+    app.get('library-search-input').value = '<Song>';
+    app.get('library-search-input').fire('input');
+    assert.match(app.get('library-search-list').innerHTML, /&lt;Song&gt;/);
+    assert.match(app.get('library-search-list').innerHTML, /A &amp; B/);
+    assert.doesNotMatch(app.get('library-search-list').innerHTML, /<Song>/);
+});
 
 test('countries are multi-select; selection is a union retained while searching', async () => {
     assert.match(html, /id="country-filter" multiple/);

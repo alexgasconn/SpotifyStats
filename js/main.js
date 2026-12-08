@@ -8,6 +8,7 @@ import { openDetail, closeDetail } from './detail.js';
 import { renderCalendarTab } from './tabs/calendar.js';
 import { renderForecastTab, resetForecast } from './tabs/forecast.js';
 import { formatDate, readCalendarDate, setupCalendarInput } from './utils.js';
+import { buildLibrarySearchIndex, searchLibrary } from './library-search.js';
 
 document.addEventListener('DOMContentLoaded', () => {
 
@@ -57,6 +58,79 @@ document.addEventListener('DOMContentLoaded', () => {
     ];
 
     window.spotifyData = { full: [], filtered: [], isDemo: false };
+
+    const libraryInput = document.getElementById('library-search-input');
+    const libraryType = document.getElementById('library-search-type');
+    const libraryResults = document.getElementById('library-search-results');
+    const libraryList = document.getElementById('library-search-list');
+    const libraryStatus = document.getElementById('library-search-status');
+    let libraryIndex = [];
+    let libraryMatches = [];
+
+    function updateLibrarySearch() {
+        const result = searchLibrary(libraryIndex, libraryInput.value, libraryType.value);
+        libraryMatches = result.items;
+        libraryList.innerHTML = result.items.map((item, index) => `<button type="button" class="library-search-result" data-library-index="${index}">
+            <span><strong>${escText(item.name)}</strong>${item.artist ? `<small>${escText(item.artist)}</small>` : ''}</span>
+            <span class="library-search-kind">${{ track: 'Song', artist: 'Artist', album: 'Album' }[item.type]}</span>
+        </button>`).join('');
+        libraryStatus.textContent = libraryInput.value.trim()
+            ? result.total ? `Showing ${result.items.length} of ${result.total} matches. Use a more specific search to narrow the results.` : 'No matching music in your imported library.'
+            : 'Type a name to find songs, artists and albums.';
+        libraryResults.classList.remove('hidden');
+    }
+    function clearLibrarySearch() {
+        libraryInput.value = '';
+        libraryList.innerHTML = '';
+        libraryMatches = [];
+        libraryStatus.textContent = '';
+        libraryResults.classList.add('hidden');
+    }
+    libraryInput.addEventListener('input', updateLibrarySearch);
+    libraryInput.addEventListener('focus', updateLibrarySearch);
+    libraryType.addEventListener('change', updateLibrarySearch);
+    document.getElementById('library-search-clear').addEventListener('click', () => {
+        clearLibrarySearch();
+        libraryInput.focus();
+    });
+    libraryList.addEventListener('click', event => {
+        const button = event.target.closest('[data-library-index]');
+        if (!button) return;
+        const item = libraryMatches[Number(button.dataset.libraryIndex)];
+        libraryInput.focus();
+        libraryResults.classList.add('hidden');
+        openDetail(item.name, item.type, item.artist, window.spotifyData.full);
+    });
+    libraryInput.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowDown' && event.key !== 'Enter') return;
+        if (libraryResults.classList.contains('hidden')) updateLibrarySearch();
+        const first = libraryList.querySelector('button');
+        if (!first || libraryResults.classList.contains('hidden')) return;
+        event.preventDefault();
+        if (event.key === 'Enter') first.click();
+        else first.focus();
+    });
+    libraryResults.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const buttons = [...libraryList.querySelectorAll('button')];
+        const index = buttons.indexOf(event.target);
+        if (index < 0) return;
+        event.preventDefault();
+        const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+        if (next < 0) libraryInput.focus();
+        else buttons[Math.min(next, buttons.length - 1)].focus();
+    });
+    document.addEventListener('click', event => {
+        if (!event.target.closest('.library-search')) libraryResults.classList.add('hidden');
+    });
+    document.addEventListener('focusin', event => {
+        if (!event.target.closest('.library-search')) libraryResults.classList.add('hidden');
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || libraryResults.classList.contains('hidden')) return;
+        libraryInput.focus();
+        libraryResults.classList.add('hidden');
+    });
 
     setupSearchableMultiSelects();
     setupTabNavigation();
@@ -160,6 +234,8 @@ document.addEventListener('DOMContentLoaded', () => {
             window.spotifyData.full = data;
             window.spotifyData.filtered = data;
             window.spotifyData.isDemo = isDemo;
+            libraryIndex = buildLibrarySearchIndex(data);
+            clearLibrarySearch();
             demoModeBadge?.classList.toggle('hidden', !isDemo);
             resetForecast();
 
@@ -171,6 +247,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             initDateFilters(data);
             populateDropdowns(data);
+            renderFilterPills({});
             activeTabId = 'overview-tab';
             activateTab(activeTabId);
             setupGame();
@@ -214,6 +291,9 @@ document.addEventListener('DOMContentLoaded', () => {
         dashboardSection.classList.add('hidden');
         uploadSection.classList.remove('hidden');
         window.spotifyData = { full: [], filtered: [], isDemo: false };
+        libraryIndex = [];
+        clearLibrarySearch();
+        renderFilterPills({});
         demoModeBadge?.classList.add('hidden');
         resetForecast();
         zipInput.value = '';
@@ -222,9 +302,16 @@ document.addEventListener('DOMContentLoaded', () => {
     toggleFiltersBtn?.addEventListener('click', () => {
         if (!filtersPanel) return;
         const collapsed = filtersPanel.classList.toggle('filters-collapsed');
-        toggleFiltersBtn.textContent = collapsed ? 'Show Filters' : 'Hide Filters';
+        updateFiltersButton();
         toggleFiltersBtn.setAttribute?.('aria-expanded', String(!collapsed));
     });
+
+    function updateFiltersButton() {
+        if (!filtersPanel || !toggleFiltersBtn) return;
+        const count = Number(toggleFiltersBtn.dataset.filterCount || 0);
+        toggleFiltersBtn.textContent = `${filtersPanel.classList.contains('filters-collapsed') ? 'Filters' : 'Hide Filters'}${count ? ` (${count})` : ''}`;
+        toggleFiltersBtn.classList.toggle('has-filters', count > 0);
+    }
 
     // ── ENTITY FILTERS TOGGLE ───────────────────
     const toggleEntitiesBtn = document.getElementById('toggle-entities-btn');
@@ -272,6 +359,7 @@ document.addEventListener('DOMContentLoaded', () => {
             link.classList.toggle('active', active);
             link.setAttribute?.('aria-selected', String(active));
             link.tabIndex = active ? 0 : -1;
+            if (active) link.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         });
         document.querySelectorAll('.tab-content').forEach(content => {
             const active = content.id === tabId;
@@ -441,6 +529,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const container = document.getElementById('active-filter-pills');
         if (!container) return;
         const active = Object.entries(filters).filter(([, v]) => v);
+        toggleFiltersBtn.dataset.filterCount = String(active.length);
+        updateFiltersButton();
         if (!active.length) { container.innerHTML = ''; return; }
 
         const labelMap = {

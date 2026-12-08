@@ -166,20 +166,38 @@
         <div id="dashboard-section" class="hidden">
             <header>
                 <div class="header-top">
-                    <h1>&#127925; Spotify Stats</h1>
-                    <span id="demo-mode-badge" class="demo-mode-badge hidden">Demo mode</span>
-                    <button type="button" id="reset-btn" class="secondary-btn">&#8617; New File</button>
+                    <div class="header-brand"><h1>&#127925; Spotify Stats</h1>
+                        <span id="demo-mode-badge" class="demo-mode-badge hidden">Demo mode</span></div>
+                    <div class="library-search">
+                        <div class="library-search-controls">
+                            <select id="library-search-type" aria-label="Search item type">
+                                <option value="all">All items</option><option value="track">Songs</option>
+                                <option value="artist">Artists</option><option value="album">Albums</option>
+                            </select>
+                            <input type="search" id="library-search-input" placeholder="Find a song, artist or album..."
+                                aria-label="Search your music library" aria-controls="library-search-results"
+                                aria-describedby="library-search-note" autocomplete="off">
+                            <button type="button" id="library-search-clear" aria-label="Clear library search">×</button>
+                        </div>
+                        <div id="library-search-results" class="library-search-results hidden" role="region" aria-label="Music search results">
+                            <p id="library-search-note">Search your full library to open details. Dashboard filters stay unchanged.</p>
+                            <p id="library-search-status" role="status" aria-live="polite"></p>
+                            <div id="library-search-list"></div>
+                        </div>
+                    </div>
+                    <div class="header-actions">
+                        <button type="button" id="toggle-filters-btn" class="secondary-btn" aria-expanded="false" aria-controls="dashboard-filters">Filters</button>
+                        <button type="button" id="reset-btn" class="secondary-btn">&#8617; New File</button>
+                    </div>
                 </div>
 
                 <!-- FILTERS PANEL -->
-                <div class="filters-panel">
+                <div class="filters-panel filters-collapsed" id="dashboard-filters">
                     <div class="filters-panel-head">
                         <div class="filters-panel-copy">
                             <h3>Filters</h3>
-                            <p>Use quick filters above and searchable lists below to narrow artists, albums, and tracks
-                                faster.</p>
+                            <p>Narrow the dashboard by date, listening context or specific items. Apply when ready.</p>
                         </div>
-                        <button type="button" id="toggle-filters-btn" class="secondary-btn" aria-expanded="true">Hide Filters</button>
                     </div>
                     <div class="filters-grid filters-grid-primary">
                         <div class="filter-group">
@@ -191,13 +209,13 @@
                             <div class="calendar-input"><input type="date" class="date-input" id="date-to" aria-label="To date"><button type="button" id="date-to-clear" aria-label="Clear to date">×</button></div>
                         </div>
                         <div class="filter-group">
-                            <label>Year</label>
+                            <label for="year-filter">Year</label>
                             <select id="year-filter">
                                 <option value="">All Years</option>
                             </select>
                         </div>
                         <div class="filter-group">
-                            <label>Season</label>
+                            <label for="season-filter">Season</label>
                             <select id="season-filter">
                                 <option value="">All Seasons</option>
                                 <option value="spring">Spring (Mar-May)</option>
@@ -207,7 +225,7 @@
                             </select>
                         </div>
                         <div class="filter-group">
-                            <label>Platform</label>
+                            <label for="platform-filter">Platform</label>
                             <select id="platform-filter">
                                 <option value="">All Platforms</option>
                             </select>
@@ -223,7 +241,7 @@
                                 aria-label="Countries (none selected means all)"></select>
                         </div>
                         <div class="filter-group">
-                            <label>Time of Day</label>
+                            <label for="timeofday-filter">Time of Day</label>
                             <select id="timeofday-filter">
                                 <option value="">All Day</option>
                                 <option value="morning">Morning (06-12)</option>
@@ -233,7 +251,7 @@
                             </select>
                         </div>
                         <div class="filter-group">
-                            <label>Skipped</label>
+                            <label for="skip-filter">Skipped</label>
                             <select id="skip-filter">
                                 <option value="">All Plays</option>
                                 <option value="completed">Completed only</option>
@@ -296,8 +314,8 @@
                             <button type="button" id="reset-filters-btn" class="secondary-btn">Reset</button>
                         </div>
                     </div>
-                    <div id="active-filter-pills" class="filter-pills"></div>
                 </div>
+                <div id="active-filter-pills" class="filter-pills" aria-label="Active dashboard filters"></div>
 
                 <!-- TABS -->
                 <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">

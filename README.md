@@ -289,7 +289,9 @@ Read from upload settings and injected into store config:
 - Ctrl/Cmd-click selects multiple countries or entities; Exclude selected keeps all entries except the chosen entities
 - active filter pills with one-click removal
 - removal and Reset clear selections, searches and exclusion modes; a new upload starts with fresh multi-select filters
-- panel collapse/expand mechanics
+- compact header with a horizontally scrollable tab bar; filters start collapsed, with active filter pills remaining visible outside the panel
+- full-library song/artist/album search in the header opens existing details without changing dashboard filters; results retain artist-qualified identities and show up to 20 matches
+- search works with Enter, arrow keys, Tab and Escape; clearing or uploading a new file resets the query
 
 ---
 
