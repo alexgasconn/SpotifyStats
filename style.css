@@ -2372,6 +2372,56 @@ details.deepdive-section {
     margin-top: 1.5rem;
 }
 
+.deepdive-tree-heading,
+.deepdive-tree-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.deepdive-tree-heading h4 {
+    margin: 0;
+}
+
+.deepdive-tree-heading {
+    margin-bottom: 0.75rem;
+}
+
+.deepdive-tree-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.deepdive-tree-error {
+    color: #ff8888;
+    font-size: 0.8rem;
+}
+
+.deepdive-tree-panel:fullscreen {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 1.25rem;
+    background: #181818;
+    overflow: auto;
+}
+
+.deepdive-tree-panel:fullscreen #deepdive-tree {
+    flex: 1;
+    min-height: 0;
+}
+
+.deepdive-tree-panel:fullscreen .deepdive-tree-scroll {
+    box-sizing: border-box;
+    height: 100%;
+    overflow: auto;
+}
+
 .deepdive-tree-scroll {
     overflow-x: auto;
     padding: 1rem 0 1.5rem;
@@ -2473,6 +2523,22 @@ details.deepdive-section {
     margin-top: 0.5rem;
     color: var(--green);
     font-size: 0.8rem;
+}
+
+.deepdive-tree-reroot {
+    margin-top: 0.5rem;
+    padding: 0.3rem 0.6rem;
+    border: 1px solid var(--gray-light);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--green);
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.deepdive-tree-reroot:hover {
+    background: var(--gray-mid);
+    border-color: var(--green);
 }
 
 .deepdive-detail,

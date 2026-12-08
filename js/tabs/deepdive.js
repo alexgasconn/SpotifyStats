@@ -3,6 +3,7 @@
 import * as store from '../store.js';
 import { esc, escAttr, formatDate } from '../utils.js';
 import { openDetail } from '../detail.js';
+import { createTransitionTreeSvg } from '../transition-tree-image.js';
 
 let chainType = 'track';
 let loyaltyMetric = 'plays';
@@ -94,14 +95,21 @@ export function renderDeepDiveTab() {
         <div class="deepdive-heading"><h2>Deep Dive</h2><p class="insight-desc">Music within your current filters · ${music.length.toLocaleString()} plays · ${formatDate(dates[0])} - ${formatDate(dates[dates.length - 1])}. Open a song or artist for its full-history detail.</p></div>
         <div class="deepdive-grid">${rhythm}${snapshot}</div>
         <section class="deepdive-section"><h3>Songs &amp; artists</h3><p class="insight-desc">Long-term listening, daily repeats and skip patterns.</p><div class="deepdive-grid">${loyalty}${repeats}${skipped}</div>
-            <section class="insight-card deepdive-tree-panel"><h4>Transition tree</h4>
-                <p class="insight-desc">Explore up to 3 consecutive changes in filtered music within sessions (consecutive plays no more than 30 minutes apart). Each branch shows its share of observed outgoing changes after that exact path; session endings, missing items and immediate repeats are excluded. Only the 5 most frequent branches per node are shown, but percentages include all outgoing changes. Artists use Spotify's recorded credit. Scroll horizontally to explore wider trees.</p>
+            <section class="insight-card deepdive-tree-panel" id="deepdive-tree-panel">
+                <div class="deepdive-tree-heading"><h4>Transition tree</h4>
+                    <div class="deepdive-tree-actions">
+                        <button type="button" class="secondary-btn" id="deepdive-tree-fullscreen">Fullscreen</button>
+                        <button type="button" class="secondary-btn" id="deepdive-tree-download" disabled>Download image</button>
+                    </div>
+                </div>
+                <p class="insight-desc">Explore up to 3 consecutive changes in filtered music within sessions (consecutive plays no more than 30 minutes apart). Each branch shows its share of observed outgoing changes after that exact path; session endings, missing items and immediate repeats are excluded. Only the 5 most frequent branches per node are shown, but percentages include all outgoing changes. Artists use Spotify's recorded credit. Scroll horizontally to explore wider trees. Choose Set as root on any branch to explore all transitions from that item.</p>
                 <div class="deepdive-tree-controls">
                     <label for="deepdive-tree-type">Item type<select id="deepdive-tree-type" class="mini-select">${[['track', 'Songs'], ['artist', 'Artists'], ['album', 'Albums']].map(([value, label]) => `<option value="${value}"${treeType === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
                     <label for="deepdive-tree-search">Search starting item<input id="deepdive-tree-search" type="search" value="${escAttr(treeSearch)}" placeholder="Search by name or artist"></label>
                     <label for="deepdive-tree-root">Starting item<select id="deepdive-tree-root" class="mini-select"></select></label>
                 </div>
                 <p id="deepdive-tree-options-note" class="insight-desc"></p>
+                <p id="deepdive-tree-error" class="deepdive-tree-error" role="alert"></p>
                 <div id="deepdive-tree" aria-live="polite"></div>
             </section>
             ${disclosure('deepdive-short-listens', 'Frequent short listens', 'A separate listening pattern, not a favourites ranking.', shortListens)}
@@ -115,7 +123,10 @@ export function renderDeepDiveTab() {
 
     function bindDetails(root) {
         root.querySelectorAll('[data-detail-type]').forEach(button => button.addEventListener('click', () => {
-            openDetail(button.dataset.detailName, button.dataset.detailType, button.dataset.detailExtra || '', window.spotifyData.full);
+            const showDetails = () => openDetail(button.dataset.detailName, button.dataset.detailType, button.dataset.detailExtra || '', window.spotifyData.full);
+            if (document.fullscreenElement === treePanel) {
+                document.exitFullscreen().then(showDetails).catch(error => showTreeError('Could not exit fullscreen to open details', error));
+            } else showDetails();
         }));
     }
     bindDetails(container);
@@ -140,6 +151,46 @@ export function renderDeepDiveTab() {
     const treeSearchInput = container.querySelector('#deepdive-tree-search');
     const treeRootSelect = container.querySelector('#deepdive-tree-root');
     const treeContainer = container.querySelector('#deepdive-tree');
+    const treePanel = container.querySelector('#deepdive-tree-panel');
+    const fullscreenButton = container.querySelector('#deepdive-tree-fullscreen');
+    const downloadButton = container.querySelector('#deepdive-tree-download');
+    const treeError = container.querySelector('#deepdive-tree-error');
+    let imageRoot = null;
+    let imageTree = null;
+    function showTreeError(message, error) {
+        console.error(error);
+        treeError.textContent = `${message}: ${error.message}`;
+    }
+    fullscreenButton.disabled = !document.fullscreenEnabled;
+    if (fullscreenButton.disabled) fullscreenButton.title = 'Fullscreen is not supported in this browser.';
+    fullscreenButton.addEventListener('click', async () => {
+        treeError.textContent = '';
+        try {
+            if (document.fullscreenElement === treePanel) await document.exitFullscreen();
+            else await treePanel.requestFullscreen();
+        } catch (error) {
+            showTreeError('Could not change fullscreen mode', error);
+        }
+    });
+    treePanel.addEventListener('fullscreenchange', () => {
+        fullscreenButton.textContent = document.fullscreenElement === treePanel ? 'Exit fullscreen' : 'Fullscreen';
+        const viewport = treeContainer.querySelector('.deepdive-tree-scroll');
+        if (viewport) viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+    });
+    downloadButton.addEventListener('click', () => {
+        treeError.textContent = '';
+        try {
+            const svg = createTransitionTreeSvg(imageRoot, imageTree);
+            const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'spotify-transition-tree.svg';
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            link.click();
+        } catch (error) {
+            showTreeError('Could not download the transition tree image', error);
+        }
+    });
     let treeItems = [];
     function updateTreeItems() {
         const items = new Map();
@@ -153,8 +204,12 @@ export function renderDeepDiveTab() {
     }
     function renderTree() {
         const root = treeItems.find(item => item.key === treeRoot);
+        imageRoot = root;
+        imageTree = root ? store.calculateTransitionTree(sessions, treeType, root.key) : null;
+        downloadButton.disabled = !root;
+        treeError.textContent = '';
         treeContainer.innerHTML = root
-            ? buildTransitionTree(root, store.calculateTransitionTree(sessions, treeType, root.key), treeType)
+            ? buildTransitionTree(root, imageTree, treeType)
             : '<p class="insight-desc">Choose a starting item to explore its transitions.</p>';
         bindDetails(treeContainer);
         const viewport = treeContainer.querySelector('.deepdive-tree-scroll');
@@ -188,6 +243,15 @@ export function renderDeepDiveTab() {
         treeRoot = event.target.value;
         renderTree();
     });
+    treeContainer.addEventListener('click', event => {
+        const button = event.target.closest('[data-tree-root]');
+        if (!button) return;
+        treeRoot = button.dataset.treeRoot;
+        treeSearch = '';
+        treeSearchInput.value = '';
+        updateTreeOptions();
+        treeRootSelect.focus();
+    });
     updateTreeItems();
     updateTreeOptions();
 
@@ -213,7 +277,8 @@ function buildTransitionTree(root, tree, type) {
         if (!node.children.length) return '';
         return `<ul>${node.children.map(child => `<li>
             <div class="deepdive-tree-node">${detailButton(child.name, type, child.artist, label(child))}
-                <span class="deepdive-tree-stats">${child.pct}% · ${child.count} ${child.count === 1 ? 'change' : 'changes'}</span></div>
+                <span class="deepdive-tree-stats">${child.pct}% · ${child.count} ${child.count === 1 ? 'change' : 'changes'}</span>
+                <button type="button" class="deepdive-tree-reroot" data-tree-root="${escAttr(child.key)}" aria-label="${escAttr(`Set ${child.name}${child.artist ? ` by ${child.artist}` : ''} as root`)}">Set as root</button></div>
             ${branches(child)}
         </li>`).join('')}</ul>`;
     }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as store from '../js/store.js';
 import { esc, escAttr, formatDate } from '../js/utils.js';
+import { createTransitionTreeSvg } from '../js/transition-tree-image.js';
 
 function entry(minute, name = 'Shared', artist = 'A') {
     const ts = new Date(2020, 0, 1, 12, minute);
@@ -91,14 +92,15 @@ function setup(data) {
     const elements = new Map();
     for (const id of ['deepdive-chain-type', 'deepdive-chains', 'deepdive-short-listens', 'deepdive-session-details', 'deepdive-history',
         'deepdive-loyalty-metric', 'deepdive-loyalty-minimum', 'deepdive-loyalty-list', 'deepdive-tree-type',
-        'deepdive-tree-search', 'deepdive-tree-root', 'deepdive-tree-options-note', 'deepdive-tree']) {
+        'deepdive-tree-search', 'deepdive-tree-root', 'deepdive-tree-options-note', 'deepdive-tree',
+        'deepdive-tree-panel', 'deepdive-tree-fullscreen', 'deepdive-tree-download', 'deepdive-tree-error']) {
         elements.set(id, { id, listeners: {}, open: false, innerHTML: '', value: id === 'deepdive-loyalty-metric' ? 'plays' : id === 'deepdive-loyalty-minimum' ? '0' : '',
             addEventListener(type, handler) { this.listeners[type] = handler; }, querySelector: () => null, querySelectorAll: () => [],
-            setCustomValidity(message) { this.validationMessage = message; }, reportValidity() {} });
+            setCustomValidity(message) { this.validationMessage = message; }, reportValidity() {}, focus() {} });
     }
     const container = { innerHTML: '', querySelector: selector => elements.get(selector.slice(1)),
         querySelectorAll: selector => selector === 'details.deepdive-section' ? ['deepdive-short-listens', 'deepdive-session-details', 'deepdive-history'].map(id => elements.get(id)) : [] };
-    const context = { store, esc, escAttr, formatDate, openDetail() {},
+    const context = { store, esc, escAttr, formatDate, createTransitionTreeSvg, openDetail() {},
         document: { getElementById: () => container }, window: { spotifyData: { full: data, filtered: data } } };
     vm.runInNewContext(source, context);
     return { container, elements, context, render: () => context.renderDeepDiveTab() };
@@ -130,6 +132,94 @@ test('Deep Dive controls update yearly thresholds and searchable tree, preservin
     assert.match(app.container.innerHTML, /value="artist" selected/);
     assert.match(app.container.innerHTML, /value="root"/);
     assert.match(app.container.innerHTML, /value="2"/);
+});
+
+test('branches become roots across all item types, clearing search and recalculating all occurrences', () => {
+    const data = [
+        entry(0, 'Root', 'A'), entry(1, 'Shared & song', 'B'), entry(2, 'Last', 'L'),
+        entry(40, 'Shared & song', 'B'), entry(41, 'New', 'N'),
+        entry(80, 'Shared & song', 'C'), entry(81, 'Wrong', 'W')
+    ];
+    for (const type of ['track', 'artist', 'album']) {
+        const app = setup(data);
+        app.render();
+        const get = id => app.elements.get(`deepdive-${id}`);
+        get('tree-type').listeners.change({ target: { value: type } });
+        get('tree-search').value = type === 'artist' ? 'A' : 'Root';
+        get('tree-search').listeners.input({ target: { value: get('tree-search').value } });
+        get('tree-root').listeners.change({ target: { value: store.getTransitionEntity(data[0], type).key } });
+        const key = store.getTransitionEntity(data[1], type).key;
+        assert.match(get('tree').innerHTML, /Set as root/);
+        assert.ok(get('tree').innerHTML.includes(`data-tree-root="${escAttr(key)}"`));
+        get('tree').listeners.click({ target: { closest: () => ({ dataset: { treeRoot: key } }) } });
+        assert.equal(get('tree-search').value, '');
+        assert.equal(get('tree-root').value, key);
+        assert.match(get('tree').innerHTML, /50%/);
+        assert.doesNotMatch(get('tree').innerHTML, /Wrong/);
+        if (type !== 'artist') {
+            assert.match(get('tree').innerHTML, /Last/);
+            assert.match(get('tree').innerHTML, /New/);
+            assert.match(get('tree').innerHTML, /Shared &amp; song/);
+        }
+        app.render();
+        assert.equal(get('tree-root').value, key);
+        assert.match(get('tree').innerHTML, /50%/);
+    }
+});
+
+test('tree SVG contains every visible branch and fits long, escaped labels without viewport clipping', () => {
+    const root = store.getTransitionEntity(entry(0, 'Root & <start>', 'A'), 'track');
+    const sessions = Array.from({ length: 5 }, (_, i) => ({
+        tracks: [entry(0, root.name, 'A'), entry(1, `Destination ${i}`, 'B'),
+            entry(2, `A long destination name ${'with more words '.repeat(8)}${i}`, 'C')]
+    }));
+    const tree = store.calculateTransitionTree(sessions, 'track', root.key);
+    const svg = createTransitionTreeSvg(root, tree);
+    assert.match(svg, /<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    assert.match(svg, /Root &amp; &lt;start&gt;/);
+    assert.equal((svg.match(/<g><title>/g) || []).length, 11);
+    assert.equal((svg.match(/<path d=/g) || []).length, 10);
+    assert.match(svg, /20% - 1 change/);
+    assert.match(svg, /100% - 1 change/);
+    const [, width, height] = svg.match(/width="(\d+)" height="(\d+)"/);
+    assert.ok(Number(width) >= 1200);
+    const textPositions = [...svg.matchAll(/<text x="[^"]+" y="(\d+)"/g)].map(match => Number(match[1]));
+    assert.ok(textPositions.length > 30);
+    assert.ok(textPositions.every(y => y < Number(height)));
+    assert.doesNotMatch(svg, /<button|foreignObject/);
+});
+
+test('fullscreen toggles and image download follows a newly selected root', async () => {
+    const app = setup([entry(0, 'Root', 'A'), entry(1, 'Other', 'B'), entry(2, 'Last', 'C')]);
+    const doc = app.context.document;
+    doc.fullscreenEnabled = true;
+    const panel = app.elements.get('deepdive-tree-panel');
+    panel.requestFullscreen = async () => { doc.fullscreenElement = panel; panel.listeners.fullscreenchange(); };
+    doc.exitFullscreen = async () => { doc.fullscreenElement = null; panel.listeners.fullscreenchange(); };
+    let blob;
+    let clicked = false;
+    app.context.Blob = Blob;
+    app.context.URL = { createObjectURL(value) { blob = value; return 'blob:tree'; }, revokeObjectURL() {} };
+    app.context.setTimeout = callback => callback();
+    const link = { click() { clicked = true; } };
+    doc.createElement = () => link;
+    app.render();
+    const download = app.elements.get('deepdive-tree-download');
+    assert.equal(download.disabled, true);
+    const fullscreen = app.elements.get('deepdive-tree-fullscreen');
+    await fullscreen.listeners.click();
+    assert.equal(doc.fullscreenElement, panel);
+    assert.equal(fullscreen.textContent, 'Exit fullscreen');
+    await fullscreen.listeners.click();
+    assert.equal(doc.fullscreenElement, null);
+    const key = store.getTransitionEntity(entry(1, 'Other', 'B'), 'track').key;
+    app.elements.get('deepdive-tree-root').listeners.change({ target: { value: key } });
+    assert.equal(download.disabled, false);
+    download.listeners.click();
+    assert.equal(clicked, true);
+    assert.equal(link.download, 'spotify-transition-tree.svg');
+    assert.match(await blob.text(), /Transition tree - Other/);
+    assert.match(await blob.text(), /Last/);
 });
 
 test('Deep Dive groups existing insights, explains denominators, and preserves flow and disclosure choices', () => {
