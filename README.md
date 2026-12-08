@@ -28,7 +28,7 @@ A full-featured, client-side analytics dashboard for Spotify Extended Streaming 
 
 ### What this application does
 
-Spotify Stats Analyzer ingests a Spotify "Extended streaming history" ZIP export and builds an interactive multi-tab analytics experience over your complete listening timeline. It transforms raw event-level playback logs into:
+Spotify Stats Analyzer ingests a Spotify Account Data or Extended Streaming History ZIP export and builds an interactive multi-tab analytics experience over your available listening timeline. It transforms raw event-level playback logs into:
 
 - KPI dashboards
 - temporal and behavioral distributions
@@ -75,6 +75,10 @@ Spotify Extended Streaming History ZIP export containing JSON files such as:
 - `endsong_*.json`
 - `Streaming_History_Audio_*.json`
 - `Streaming_History_Video_*.json`
+
+Spotify Account Data ZIP exports are also supported, including nested `StreamingHistory_music_*.json`, `StreamingHistory_podcast_*.json` and legacy `StreamingHistory0.json` files. Other account files are ignored. Both formats can coexist in a ZIP and are read without deduplication, as with existing extended-history files.
+
+Account-history entries use `endTime` (UTC, minute precision), `msPlayed`, and either `trackName`/`artistName` or `episodeName`/`podcastName`. They pass through the same settings, artist attribution, sorting and analytics pipeline as extended history. Their shorter history and missing album, platform, country and playback-reason metadata limit the corresponding analyses; unavailable metadata stays null or unknown. Reason-only skip detection cannot identify skips in account history; time-based detection remains available.
 
 ### Parsed fields (normalized model)
 
@@ -903,7 +907,7 @@ python -m http.server 8000
 http://localhost:8000
 ```
 
-1. Upload your Spotify Extended Streaming History ZIP from the landing screen.
+1. Upload your Spotify Account Data or Extended Streaming History ZIP from the landing screen.
 
 ## Option B: Streamlit prototype (`app.py`)
 

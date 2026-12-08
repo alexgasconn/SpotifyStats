@@ -143,6 +143,8 @@ All core computation lives in [js/store.js](js/store.js).
   - Input: File object + config
   - Output: sorted normalized events
   - Throws: malformed archive / parse errors / missing history JSON
+  - Supports both extended history (`endsong_*`, `Streaming_History_Audio_*`, `Streaming_History_Video_*`) and account history (`StreamingHistory_music_*`, `StreamingHistory_podcast_*`, legacy `StreamingHistory0`) JSON files, including nested directories.
+  - Account history maps UTC minute-precision `endTime` and `msPlayed` to the shared event model before filtering; missing album, platform, country and playback-reason metadata stays null or unknown. Unrelated account files are ignored.
 
 ### 5.2 KPI and top entities
 

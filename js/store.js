@@ -95,13 +95,16 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
     report(12, 'Scanning files inside ZIP...');
     const historyFiles = [];
     zip.forEach((relativePath, zipEntry) => {
+        const fileName = relativePath.split(/[\\/]/).pop();
+        const isAccountHistory = /^StreamingHistory(?:_(?:music|podcast)_)?\d+\.json$/i.test(fileName);
         if (
             (relativePath.includes('Streaming_History_Audio_') ||
                 relativePath.includes('Streaming_History_Video_') ||
-                relativePath.includes('endsong_'))
+                relativePath.includes('endsong_') ||
+                isAccountHistory)
             && relativePath.endsWith('.json')
         ) {
-            historyFiles.push(zipEntry);
+            historyFiles.push({ file: zipEntry, isAccountHistory });
         }
     });
     if (historyFiles.length === 0) {
@@ -114,7 +117,7 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
     const forecastEntries = [];
     let rawCount = 0;
     for (let i = 0; i < historyFiles.length; i++) {
-        const file = historyFiles[i];
+        const { file, isAccountHistory } = historyFiles[i];
         const filePct = 16 + Math.round(((i + 1) / historyFiles.length) * 54);
         report(filePct, `Parsing file ${i + 1}/${historyFiles.length}: ${file.name}`);
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -133,7 +136,8 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
             const end = Math.min(offset + 5000, parsed.length);
             for (let index = offset; index < end; index++) {
                 rawCount++;
-                const processed = processEntry(parsed[index], 0);
+                const entry = isAccountHistory ? normalizeAccountHistoryEntry(parsed[index]) : parsed[index];
+                const processed = processEntry(entry, 0);
                 if (processed) {
                     forecastEntries.push(processed);
                     if (processed.msPlayed >= _cfg.minPlayMs) processedData.push(processed);
@@ -201,6 +205,22 @@ function normalizePlatform(raw) {
     if (p.includes('car') || p.includes('carplay')) return 'Car';
     if (p.includes('watch') || p.includes('wearos') || p.includes('wear')) return 'Wearable';
     return raw.charAt(0).toUpperCase() + raw.slice(1).split(/[\s_-]/)[0];
+}
+
+function normalizeAccountHistoryEntry(entry) {
+    if (!entry || typeof entry !== 'object' || typeof entry.endTime !== 'string'
+        || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(entry.endTime)) return null;
+    const timestamp = `${entry.endTime.replace(' ', 'T')}:00.000Z`;
+    const ts = new Date(timestamp);
+    if (!Number.isFinite(ts.getTime()) || ts.toISOString() !== timestamp) return null;
+    return {
+        ts: timestamp,
+        ms_played: entry.msPlayed,
+        master_metadata_track_name: entry.trackName,
+        master_metadata_album_artist_name: entry.artistName,
+        episode_name: entry.episodeName,
+        episode_show_name: entry.podcastName
+    };
 }
 
 function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
