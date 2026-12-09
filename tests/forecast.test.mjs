@@ -187,18 +187,25 @@ test('collaborations count toward each known artist without splitting comma name
     } finally { globalThis.JSZip = previous; }
 });
 
-test('track version merging is opt-in and removes only supported trailing version labels', async () => {
+test('track version merging is opt-in and groups common editions with the original title', async () => {
     const previous = globalThis.JSZip;
     const raw = [
-        'Wonderwall',
-        'Wonderwall - Remastered',
-        "All Too Well (Taylor's Version)",
-        'All Too Well (Taylor’s Version)',
-    ].map(master_metadata_track_name => ({
+        ['Wonderwall', 'Oasis'],
+        ['Wonderwall - Remastered', 'Oasis'],
+        ['Wonderwall Live Concert', 'Oasis'],
+        ['Wonderwall (Live Version)', 'Oasis'],
+        ['Wonderwall - Remix', 'Oasis'],
+        ['Wonderwall Anniversary Edition', 'Oasis'],
+        ['Wonderwall Anniversary Edition', 'Oasis Tribute'],
+        ["All Too Well (Taylor's Version)", 'Taylor Swift'],
+        ['All Too Well (Taylor’s Version)', 'Taylor Swift'],
+        ['Love', 'The Beatles'],
+        ['Love Me Do', 'The Beatles'],
+    ].map(([master_metadata_track_name, master_metadata_album_artist_name]) => ({
         ts: '2025-01-01T12:00:00Z',
         ms_played: 60000,
         master_metadata_track_name,
-        master_metadata_album_artist_name: 'Oasis',
+        master_metadata_album_artist_name,
     }));
     globalThis.JSZip = class { async loadAsync() { return { forEach: callback => callback('endsong_0.json', { name: 'endsong_0.json', async: async () => JSON.stringify(raw) }) }; } };
     try {
@@ -206,8 +213,15 @@ test('track version merging is opt-in and removes only supported trailing versio
         assert.deepEqual(merged.map(entry => entry.trackName), [
             'Wonderwall',
             'Wonderwall',
+            'Wonderwall',
+            'Wonderwall',
+            'Wonderwall',
+            'Wonderwall',
+            'Wonderwall Anniversary Edition',
             'All Too Well',
             'All Too Well',
+            'Love',
+            'Love Me Do',
         ]);
 
         const separate = await processSpotifyZip({}, { minPlayMs: 0, mergeTrackVersions: false });

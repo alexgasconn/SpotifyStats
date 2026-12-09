@@ -63,8 +63,53 @@ function formatLocalDate(dateObj) {
 
 function normalizeTrackVersionName(trackName) {
     const original = String(trackName || '').trim();
-    const normalized = original.replace(/(?:\s*(?:-\s*remastered(?:\s+\d{4})?|\(\s*remastered(?:\s+\d{4})?\s*\)|\(\s*taylor['’]s\s+version\s*\)))+$/i, '').trim();
+    const versionSuffix = /\s*(?:[-–—:]\s*|\(\s*|\s+)(?:remaster(?:ed)?(?:\s+\d{4})?|taylor['’]s\s+version|live(?:\s+(?:version|concert|at\b|from\b|in\b|on\b|session\b|performance\b|recording\b).*)?|remix(?:\s+.*)?|version(?:\s+.*)?|acoustic(?:\s+version)?|radio\s+edit|edit|demo|instrumental)\s*\)?$/i;
+    let normalized = original;
+    let previous;
+    do {
+        previous = normalized;
+        normalized = normalized.replace(versionSuffix, '').trim();
+    } while (normalized !== previous);
     return normalized || original;
+}
+
+function normalizeTrackTitleForMatch(trackName) {
+    return String(trackName || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// Short titles such as "Love" are too ambiguous for containment-based matching.
+const MIN_CONTAINED_TITLE_LENGTH = 7;
+
+function getTrackArtistKey(entry) {
+    return getArtistNames(entry).map(name => name.toLowerCase()).sort().join('\u0000');
+}
+
+function mergeContainedTrackTitles(entries) {
+    const titlesByArtist = new Map();
+    entries.forEach(entry => {
+        if (!entry.trackName) return;
+        const artistKey = getTrackArtistKey(entry);
+        const title = normalizeTrackVersionName(entry.trackName);
+        if (!artistKey || !title) return;
+        if (!titlesByArtist.has(artistKey)) titlesByArtist.set(artistKey, new Map());
+        titlesByArtist.get(artistKey).set(normalizeTrackTitleForMatch(title), title);
+    });
+
+    entries.forEach(entry => {
+        if (!entry.trackName) return;
+        const artistTitles = titlesByArtist.get(getTrackArtistKey(entry));
+        if (!artistTitles) return;
+        const title = normalizeTrackVersionName(entry.trackName);
+        const normalizedTitle = normalizeTrackTitleForMatch(title);
+        const paddedTitle = ` ${normalizedTitle} `;
+        const candidates = [...artistTitles.entries()]
+            .filter(([candidate]) => candidate.length >= MIN_CONTAINED_TITLE_LENGTH
+                && candidate !== normalizedTitle
+                && paddedTitle.includes(` ${candidate} `))
+            .sort(([first], [second]) => first.length - second.length);
+        if (candidates.length) entry.trackName = candidates[0][1];
+        else entry.trackName = title;
+    });
 }
 
 export async function processSpotifyZip(zipFile, config = {}, onProgress = null) {
@@ -151,6 +196,7 @@ export async function processSpotifyZip(zipFile, config = {}, onProgress = null)
         throw new Error('The history files do not contain any streaming entries.');
     }
     assignArtistCredits(forecastEntries);
+    if (_cfg.mergeTrackVersions) mergeContainedTrackTitles(forecastEntries);
     if (!processedData.length) {
         throw new Error('No plays match the current analysis settings. Lower the minimum play time or include the excluded content types.');
     }
@@ -254,9 +300,7 @@ function processEntry(entry, minPlayMs = _cfg.minPlayMs) {
     return {
         ts,
         date: formatLocalDate(ts),
-        trackName: entry.master_metadata_track_name
-            ? (_cfg.mergeTrackVersions ? normalizeTrackVersionName(entry.master_metadata_track_name) : entry.master_metadata_track_name)
-            : null,
+        trackName: entry.master_metadata_track_name || null,
         artistName: entry.master_metadata_album_artist_name || null,
         albumName: entry.master_metadata_album_album_name || null,
         episodeName: entry.episode_name || null,
