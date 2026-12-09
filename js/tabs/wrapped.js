@@ -31,11 +31,12 @@ export function renderWrappedContent() {
 
     const number = value => value.toLocaleString();
     const rankList = (items, type, metric, totalPlays = s.totalPlays, period = 'year') => {
+        const barTotal = type === 'podcast' ? totalPlays : Math.max(0, ...items.map(item => item.plays));
         return `<ol class="wc-ranking wc-${type}-ranking">${items.map((item, index) => `
             <li><button type="button" class="wc-rank-button" data-detail-type="${type}" data-detail-name="${esc(item.name)}" data-detail-extra="${esc(item.artistName)}">
                 <span class="wc-rank">${String(index + 1).padStart(2, '0')}</span>
                 <span class="wc-rank-info"><strong>${esc(item.name)}</strong><small>${type === 'artist' ? `${number(item.plays)} plays` : type === 'podcast' ? `${number(item.minutes)} min listened` : esc(item.artistName || '')}</small>
-                    <span class="wc-rank-track"><span style="width:${(totalPlays ? item.plays / totalPlays * 100 : 0).toFixed(2)}%"></span></span>
+                    <span class="wc-rank-track"${type === 'podcast' ? '' : ' title="Bar relative to the most played item in this list"'}><span style="width:${(barTotal ? item.plays / barTotal * 100 : 0).toFixed(2)}%"></span></span>
                 </span>
                 <span class="wc-rank-metric">${number(item[metric])}<small>${metric === 'minutes' ? 'min' : 'plays'}</small><small class="wc-rank-share" title="Share of all ${type === 'podcast' ? 'podcast' : 'music'} plays in this ${period}">${item.plays > 0 && item.plays / totalPlays * 100 < 0.1 ? '&lt;0.1' : (totalPlays ? item.plays / totalPlays * 100 : 0).toFixed(1)}%</small></span>
             </button></li>`).join('')}</ol>`;
@@ -105,9 +106,9 @@ export function renderWrappedContent() {
         </section>
         <section class="wrapped-section"><div class="wc-section-heading"><h3>Top songs</h3><span>By plays · ${year} · % of year's music plays</span></div>${rankList(s.topSong, 'track', 'plays')}</section>
         <section class="wrapped-section"><div class="wc-section-heading"><h3>Top artists</h3><span>By plays · ${year} · % of year's music plays</span></div>${rankList(s.topArtist, 'artist', 'plays')}</section>
+        <section class="wrapped-section"><div class="wc-section-heading"><h3>Top albums</h3><span>By plays · ${year} · % of year's music plays</span></div>${rankList(s.topAlbum, 'album', 'plays')}</section>
         <section class="wrapped-section"><div class="wc-section-heading"><h3>Top podcasts</h3><span>${Math.floor(s.podcastMinutes / 60)} h ${s.podcastMinutes % 60} min total · % of year's podcast plays</span></div>${s.topPodcasts.length ? rankList(s.topPodcasts, 'podcast', 'plays', s.podcastPlays) : '<p class="wc-month-empty">No podcasts played this year.</p>'}</section>
         ${milestonesHtml}
-        <section class="wrapped-section"><div class="wc-section-heading"><h3>Top albums</h3><span>By plays · ${year} · % of year's music plays</span></div>${rankList(s.topAlbum, 'album', 'plays')}</section>
         <section class="wrapped-section wc-year-notes"><h3>Your listening signature</h3>
             <dl><div><dt>Listening persona</dt><dd>${esc(s.persona)} · ${esc(s.mood)}</dd></div>
             <div><dt>Favourite time</dt><dd>${s.topWeekday} · ${s.topHour}</dd></div>
