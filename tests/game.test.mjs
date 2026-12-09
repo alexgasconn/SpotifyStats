@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { esc, escAttr, formatDate } from '../js/utils.js';
+import { getArtistNames } from '../js/store.js';
 
 const source = readFileSync(new URL('../js/tabs/game.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace('export function setupGame()', 'function setupGame()');
@@ -12,12 +13,30 @@ function game(data, topItems = []) {
     const context = {
         window: { spotifyData: { full: data } },
         document: { getElementById: id => id === 'game-container' ? container : null },
-        store: { calculateTopItems: () => topItems }, esc, escAttr, formatDate,
+        store: { calculateTopItems: () => topItems, getArtistNames }, esc, escAttr, formatDate,
         setTimeout() {}
     };
     vm.runInNewContext(source, context);
     return { context, container, run: expression => vm.runInNewContext(expression, context) };
 }
+
+test('game modes can be selected with the keyboard', () => {
+    const app = game([]);
+    const card = {
+        dataset: { game: 'daily' }, handlers: {}, clicks: 0,
+        addEventListener(type, handler) { this.handlers[type] = handler; },
+        click() { this.clicks++; }
+    };
+    app.container.querySelectorAll = () => [card];
+    app.context.setupGame();
+    let prevented = false;
+    card.handlers.keydown({ key: 'Enter', preventDefault() { prevented = true; } });
+    assert.equal(card.clicks, 1);
+    assert.equal(prevented, true);
+    card.handlers.keydown({ key: ' ', preventDefault() {} });
+    assert.equal(card.clicks, 2);
+    assert.match(app.container.innerHTML, /role="button" tabindex="0" data-game="daily"/);
+});
 
 test('chain questions use the most frequent next track, artist identities and actual alternatives', () => {
     const rows = [];
@@ -177,4 +196,171 @@ test('guess artist scores a choice once and reveals the correct answer', () => {
     assert.ok(correct.classList.values.includes('correct'));
     assert.ok(wrong.classList.values.includes('incorrect'));
     assert.ok(correct.removed && wrong.removed);
+});
+
+function play(date, trackName, artistName, durationMin = 2, extra = {}) {
+    const ts = new Date(`${date}T12:00:00`);
+    return { ts, date, year: ts.getFullYear(), trackName, artistName, durationMin, ...extra };
+}
+
+test('detective clues use real history, handle collaborations and tied peak years', () => {
+    const rows = [
+        play('2019-01-01', 'First', 'A, B', 2, { artistNames: ['A', 'B'] }),
+        play('2020-01-01', 'Second', 'A, B', 2, { artistNames: ['A', 'B'] }),
+        play('2020-02-01', 'Solo', 'A'),
+        play('2021-01-01', 'Other', 'C'),
+        play('2022-01-01', 'Other', 'C')
+    ];
+    const app = game(rows);
+    const artists = app.context.buildDetectiveArtists(rows);
+    const a = artists.find(artist => artist.name === 'A');
+    const c = artists.find(artist => artist.name === 'C');
+    assert.equal(a.firstYear, 2019);
+    assert.equal(a.plays, 3);
+    assert.equal(a.trackCount, 3);
+    assert.equal(a.rank, 1);
+    assert.deepEqual(Array.from(c.peakYears), [2021, 2022]);
+    app.run('rounds = 1; totalRounds = 10');
+    assert.equal(app.context.detectiveClues(a).length, 4);
+    app.run('rounds = 10');
+    assert.equal(app.context.detectiveClues(a).length, 3);
+    assert.match(app.context.detectiveClues(c).join(' '), /2021 \/ 2022 \(tied\)/);
+    app.run("gameType = 'detective'; startGame()");
+    assert.match(app.container.innerHTML, /Which artist matches these listening clues/);
+    assert.match(app.container.innerHTML, /data-answer=/);
+});
+
+test('detective excludes alternatives that match every displayed clue', () => {
+    const rows = [
+        play('2020-01-01', 'One', 'A'),
+        play('2020-01-01', 'Two', 'B')
+    ];
+    const app = game(rows);
+    app.run("gameType = 'detective'; startGame()");
+    assert.match(app.container.innerHTML, /No more distinguishable artist clues/);
+    assert.match(app.container.innerHTML, /0\/0/);
+});
+
+test('track stats distinguish artists and preserve tied peak years for puzzle clues', () => {
+    const rows = [
+        play('2020-01-01', 'Shared', 'A', 1.4, { skipped: true, albumName: 'Original' }),
+        play('2021-01-01', 'Shared', 'A', 1.4, { albumName: 'Deluxe' }),
+        play('2022-01-01', 'Shared', 'B', 5),
+        play('2023-01-01', 'Ignored', 'A', 1, { isPodcast: true })
+    ];
+    const tracks = game(rows).context.buildTrackStats(rows);
+    assert.equal(tracks.length, 2);
+    const a = tracks.find(track => track.artist === 'A');
+    assert.equal(a.plays, 2);
+    assert.equal(a.minutes, 3);
+    assert.equal(a.skipRate, 50);
+    assert.equal(a.avgMinPerPlay, 1.4);
+    assert.equal(tracks.find(track => track.artist === 'B').skipRate, 0);
+    assert.equal(a.firstYear, 2020);
+    assert.deepEqual(Array.from(a.albums), ['Deluxe', 'Original']);
+    assert.deepEqual(Array.from(tracks.find(track => track.artist === 'B').albums), []);
+    assert.deepEqual(Array.from(a.peakYears), [2020, 2021]);
+});
+
+test('daily skip rate and average compare the same rounded values shown to players', () => {
+    const rows = [
+        ...[true, false, false].map(skipped => play('2020-01-01', 'A', 'Artist', 1.004, { skipped })),
+        ...[true, false, false].map(skipped => play('2020-01-01', 'B', 'Artist', 1.003, { skipped })),
+        play('2020-01-01', 'C', 'Artist', 0, { skipped: false })
+    ];
+    const app = game(rows);
+    const tracks = app.context.buildTrackStats(rows);
+    const a = tracks.find(track => track.name === 'A');
+    const b = tracks.find(track => track.name === 'B');
+    const c = tracks.find(track => track.name === 'C');
+    assert.equal(a.skipRate, 33.3);
+    assert.equal(a.avgMinPerPlay, 1);
+    assert.equal(app.context.compareDailyGuess(a, b).avgMinPerPlay, 'match');
+    assert.equal(app.context.compareDailyGuess(a, b).skipRate, 'match');
+    assert.equal(c.skipRate, 0);
+    assert.equal(c.avgMinPerPlay, 0);
+    assert.equal(app.context.compareDailyGuess(c, a).skipRate, 'higher');
+    assert.equal(app.context.compareDailyGuess(a, c).avgMinPerPlay, 'lower');
+});
+
+test('daily target is stable within a day and comparison clues show direction and ties', () => {
+    const app = game([]);
+    const tracks = Array.from({ length: 200 }, (_, index) => ({ key: String(index) }));
+    assert.equal(app.context.chooseDailyTrack(tracks, '2025-01-01').key, app.context.chooseDailyTrack(tracks, '2025-01-01').key);
+    assert.ok(new Set(Array.from({ length: 28 }, (_, i) =>
+        app.context.chooseDailyTrack(tracks, `2025-01-${String(i + 1).padStart(2, '0')}`).key)).size > 1);
+    assert.equal(app.context.chooseDailyTrack([], '2025-01-01'), null);
+    const target = { artist: 'A', albums: ['Original', 'Deluxe'], plays: 10, minutes: 20, skipRate: 30, avgMinPerPlay: 2, firstYear: 2020, peakYears: [2021, 2023] };
+    const guess = { artist: 'B', albums: ['Original'], plays: 5, minutes: 30, skipRate: 40, avgMinPerPlay: 1.5, firstYear: 2020, peakYears: [2023] };
+    const comparison = app.context.compareDailyGuess(guess, target);
+    assert.equal(comparison.artist, 'different');
+    assert.equal(comparison.album, 'different');
+    assert.equal(app.context.compareDailyGuess({ ...guess, artist: 'A', albums: ['Deluxe'] }, target).album, 'match');
+    assert.equal(app.context.compareDailyGuess({ ...guess, artist: 'A', albums: ['Other'] }, target).album, 'different');
+    assert.equal(app.context.compareDailyGuess({ ...guess, albums: [] }, target).album, 'unknown');
+    assert.equal(app.context.compareDailyGuess(guess, { ...target, albums: [] }).album, 'unknown');
+    assert.equal(comparison.plays, 'higher');
+    assert.equal(comparison.minutes, 'lower');
+    assert.equal(comparison.skipRate, 'lower');
+    assert.equal(comparison.avgMinPerPlay, 'higher');
+    assert.equal(app.context.compareDailyGuess({ ...guess, skipRate: 30, avgMinPerPlay: 2 }, target).skipRate, 'match');
+    assert.equal(app.context.compareDailyGuess({ ...guess, skipRate: 30, avgMinPerPlay: 2 }, target).avgMinPerPlay, 'match');
+    assert.equal(comparison.firstYear, 'match');
+    assert.equal(comparison.peakYears, 'match');
+    assert.equal(app.context.compareDailyGuess({ ...guess, peakYears: [2020] }, target).peakYears, 'higher');
+    assert.equal(app.context.compareDailyGuess({ ...guess, peakYears: [2022] }, target).peakYears, 'different');
+});
+
+test('daily puzzle shows success or reveals the answer after six guesses', () => {
+    const app = game([]);
+    app.run(`dailyDate = '2025-01-01';
+        dailyTarget = { key: 'target', name: '<Target>', artist: 'Artist & Co', albums: ['Album <A>'], plays: 10, minutes: 20, skipRate: 12.5, avgMinPerPlay: 2, firstYear: 2020, peakYears: [2021] };
+        dailyGuesses = [dailyTarget];
+        renderDailyPuzzle();`);
+    assert.match(app.container.innerHTML, /1\/6 guesses · Correct!/);
+    assert.match(app.container.innerHTML, /&lt;Target&gt;/);
+    assert.match(app.container.innerHTML, /Artist &amp; Co/);
+    assert.match(app.container.innerHTML, /<th scope="col">Album<\/th>/);
+    assert.match(app.container.innerHTML, /class="daily-match daily-category" aria-label="Album &lt;A&gt;: Match"><strong>Album &lt;A&gt;<\/strong><\/td>/);
+    assert.match(app.container.innerHTML, /<th scope="col">Skip rate<\/th>/);
+    assert.match(app.container.innerHTML, /<th scope="col">Avg min\/play<\/th>/);
+    assert.match(app.container.innerHTML, /12\.5%<\/strong><small role="img" aria-label="Match">✓<\/small>/);
+    assert.match(app.container.innerHTML, /2\.00<\/strong><small role="img" aria-label="Match">✓<\/small>/);
+    assert.match(app.container.innerHTML, /id="daily-retry"/);
+    app.run(`dailyGuesses = Array.from({ length: 6 }, (_, index) => ({
+        key: String(index), name: 'Wrong', artist: 'Other', albums: ['Other Album'], plays: 1, minutes: 1, skipRate: 100, avgMinPerPlay: 3, firstYear: 2019, peakYears: [2020]
+    })); renderDailyPuzzle();`);
+    assert.match(app.container.innerHTML, /6\/6 guesses · Answer: &lt;Target&gt; — Artist &amp; Co/);
+    assert.match(app.container.innerHTML, /class="daily-different daily-category" aria-label="Other: Different"><strong>Other<\/strong><\/td>/);
+    assert.match(app.container.innerHTML, /class="daily-different daily-category" aria-label="Other Album: Different"><strong>Other Album<\/strong><\/td>/);
+    assert.match(app.container.innerHTML, /aria-label="Target is lower ↓">↓<\/small>/);
+    assert.doesNotMatch(app.container.innerHTML, />Target is lower/);
+    assert.doesNotMatch(app.container.innerHTML, /id="daily-search"/);
+});
+
+test('timeline placements accept equal dates, score errors and keep the revealed timeline sorted', () => {
+    const rows = [
+        play('2020-01-01', 'A', 'Artist'),
+        play('2020-01-01', 'B', 'Artist'),
+        play('2022-01-01', 'C', 'Artist')
+    ];
+    const app = game(rows);
+    app.context.showFeedback = () => {};
+    app.container.querySelector = () => ({ textContent: '' });
+    app.run("timelineBasis = 'first'; timelinePlaced = [buildTrackStats(window.spotifyData.full).find(t => t.name === 'A')]; currentChallenge = { track: buildTrackStats(window.spotifyData.full).find(t => t.name === 'B') }; score = 0; streak = 0; bestStreak = 0");
+    app.context.handleTimelineSlot({ currentTarget: { dataset: { slot: '0' } } });
+    assert.equal(app.run('score'), 1);
+    app.run("currentChallenge = { track: buildTrackStats(window.spotifyData.full).find(t => t.name === 'C') }");
+    app.context.handleTimelineSlot({ currentTarget: { dataset: { slot: '0' } } });
+    assert.equal(app.run('score'), 1);
+    assert.equal(app.run('streak'), 0);
+    assert.deepEqual(Array.from(app.run('timelinePlaced.map(t => t.name)')), ['A', 'B', 'C']);
+});
+
+test('peak-year timeline excludes ties and stops cleanly when no questions remain', () => {
+    const rows = [play('2020-01-01', 'Tie', 'A'), play('2021-01-01', 'Tie', 'A'), play('2022-01-01', 'One', 'B')];
+    const app = game(rows);
+    app.run("gameType = 'timeline-order'; timelineBasis = 'peak'; startGame()");
+    assert.match(app.container.innerHTML, /No more songs with usable timeline dates/);
+    assert.match(app.container.innerHTML, /0\/0/);
 });

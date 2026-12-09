@@ -6963,6 +6963,11 @@ details.deepdive-section {
     background: var(--gray);
 }
 
+.game-mode-card:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: 3px;
+}
+
 .gm-icon {
     font-size: 2.2rem;
     margin-bottom: 0.5rem;
@@ -7217,6 +7222,130 @@ details.deepdive-section {
 .chain-option-btn.incorrect {
     border-color: #e91429;
     background: rgba(233, 20, 41, 0.1);
+}
+
+.game-instructions {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    margin: 0.75rem 0;
+}
+
+.game-detective-clues {
+    max-width: 500px;
+    margin: 0 auto 1.5rem;
+    padding: 1rem 1rem 1rem 2.5rem;
+    background: var(--dark);
+    border: 1px solid var(--gray);
+    border-radius: var(--radius);
+    line-height: 1.8;
+}
+
+.game-timeline {
+    list-style: none;
+    max-width: 500px;
+    margin: 0 auto;
+    padding: 0;
+}
+
+.game-timeline li:not(.timeline-slot-item) {
+    padding: 0.8rem;
+    border: 1px solid var(--gray);
+    border-radius: var(--radius);
+    overflow-wrap: anywhere;
+}
+
+.game-timeline li span {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.timeline-slot {
+    display: block;
+    width: 100%;
+    padding: 0.4rem;
+    color: var(--green);
+    background: transparent;
+    border: 1px dashed var(--gray-light);
+    cursor: pointer;
+}
+
+.timeline-slot:focus-visible {
+    outline: 2px solid var(--green);
+}
+
+.game-change-mode {
+    display: block;
+    margin: 1.5rem auto 0;
+}
+
+.game-change-mode:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.daily-puzzle label {
+    display: block;
+    margin: 1rem 0 0.4rem;
+}
+
+.daily-puzzle input {
+    width: 100%;
+    padding: 0.75rem;
+    background: var(--dark);
+    color: var(--text);
+    border: 1px solid var(--gray-light);
+    border-radius: var(--radius);
+    font: inherit;
+}
+
+.daily-suggestions,
+.daily-puzzle > .game-button {
+    margin-top: 0.75rem;
+}
+
+.daily-table-wrap {
+    overflow-x: auto;
+    margin: 1rem 0;
+}
+
+.daily-table {
+    width: 100%;
+    min-width: 900px;
+    border-collapse: separate;
+    border-spacing: 0.3rem;
+    font-size: 0.8rem;
+}
+
+.daily-table th,
+.daily-table td {
+    padding: 0.5rem;
+    background: var(--dark);
+    border: 1px solid var(--gray);
+    border-radius: 4px;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.daily-table td small {
+    display: block;
+    margin-top: 0.25rem;
+}
+
+.daily-table .daily-match {
+    border-color: var(--green);
+    background: rgba(29, 185, 84, 0.15);
+}
+
+.daily-table .daily-category.daily-different {
+    border-color: #e91429;
+    background: rgba(233, 20, 41, 0.15);
+}
+
+.daily-table .daily-higher,
+.daily-table .daily-lower {
+    border-color: #ffc107;
 }
 
 .game-end-screen {

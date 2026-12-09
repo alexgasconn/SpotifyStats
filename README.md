@@ -530,13 +530,16 @@ Selected year from full dataset.
 
 ### What user sees
 
-Five quiz modes:
+Eight game modes:
 
 - Higher or Lower
 - Guess the Year
 - Complete the Chain
 - First Listen Order
 - Guess the Artist
+- Musical Detective
+- Build Your Timeline
+- Daily Song Puzzle
 
 ### Data used
 
@@ -548,6 +551,9 @@ Five quiz modes:
 - Guess the Year uses years with listening activity and requires a unique most-played year
 - Complete the Chain asks for the most frequent different next track within 30 minutes, distinguishing artists and introducing more challenging distractors in later rounds
 - Guess the Artist asks who performed a track, excluding titles associated with more than one artist in the history
+- Musical Detective uses first-listen year, peak years, artist rank and unique songs from listening history. Clues become shorter in later rounds; playlist contents are not available in streaming exports.
+- Build Your Timeline places songs by first-listen date or unique most-played year. Tied dates can be placed in either order; tracks tied across peak years are excluded from the year mode.
+- Daily Song Puzzle selects the same track from the library's top 200 songs for each local calendar day. In six attempts, compare artist, album, plays, rounded minutes, skip rate, average minutes per play, first-listen year and peak year with the target. Artist and album comparisons are green for a match and red for a difference; albums match by name and credited artist, including any observed album for a track. Missing album data is marked unavailable. Skips follow the analysis settings; averages use unrounded listening time. Comparisons use the displayed precision. Matching any tied peak year counts; arrows indicate whether the target is higher or lower. The same daily puzzle can be restarted without a limit.
 - ambiguous chains are excluded; games stop with a clear message if there are not enough usable questions
 - tracks score, streak, accuracy, best streak
 

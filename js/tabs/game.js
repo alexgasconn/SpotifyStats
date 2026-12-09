@@ -17,6 +17,16 @@ let chainQuestions = [];
 let chainTracks = [];
 let artistQuestions = [];
 let artistChoices = [];
+let detectiveQuestions = [];
+let detectiveArtists = [];
+let timelineTracks = [];
+let timelinePlaced = [];
+let timelineBasis = 'first';
+let dailyTracks = [];
+let dailyTarget = null;
+let dailyGuesses = [];
+let dailyDate = '';
+const DAILY_ATTEMPTS = 6;
 
 function shuffle(items) {
     const result = [...items];
@@ -70,6 +80,105 @@ function buildArtistQuestions(data) {
     return { questions, artists: artistNames };
 }
 
+function buildTrackStats(data) {
+    const tracks = new Map();
+    data.forEach(row => {
+        const name = String(row.trackName || '').trim();
+        const artist = String(row.artistName || '').trim();
+        if (row.isPodcast || !name || !artist || !row.date || !Number.isInteger(row.year)) return;
+        const key = JSON.stringify([name, artist]);
+        if (!tracks.has(key)) tracks.set(key, { key, name, artist, firstDate: row.date, plays: 0, minutes: 0, skips: 0, albums: new Set(), years: new Map() });
+        const track = tracks.get(key);
+        if (row.date < track.firstDate) track.firstDate = row.date;
+        track.plays++;
+        track.minutes += row.durationMin;
+        if (row.skipped) track.skips++;
+        const album = String(row.albumName || '').trim();
+        if (album && album.toLowerCase() !== 'null') track.albums.add(album);
+        track.years.set(row.year, (track.years.get(row.year) || 0) + 1);
+    });
+    return [...tracks.values()].map(track => {
+        const peakCount = Math.max(...track.years.values());
+        return {
+            ...track,
+            albums: [...track.albums].sort((a, b) => a.localeCompare(b)),
+            skipRate: Number((track.skips / track.plays * 100).toFixed(1)),
+            avgMinPerPlay: Number((track.minutes / track.plays).toFixed(2)),
+            minutes: Math.round(track.minutes),
+            firstYear: Number(track.firstDate.slice(0, 4)),
+            peakYears: [...track.years].filter(([, count]) => count === peakCount).map(([year]) => year).sort((a, b) => a - b)
+        };
+    }).sort((a, b) => b.plays - a.plays || a.key.localeCompare(b.key));
+}
+
+function buildDetectiveArtists(data) {
+    const artists = new Map();
+    data.forEach(row => {
+        if (row.isPodcast || !row.trackName || !Number.isInteger(row.year)) return;
+        store.getArtistNames(row).forEach(name => {
+            if (!artists.has(name)) artists.set(name, { name, firstYear: row.year, plays: 0, tracks: new Set(), years: new Map() });
+            const artist = artists.get(name);
+            artist.firstYear = Math.min(artist.firstYear, row.year);
+            artist.plays++;
+            artist.tracks.add(JSON.stringify([row.trackName, row.artistName || '']));
+            artist.years.set(row.year, (artist.years.get(row.year) || 0) + 1);
+        });
+    });
+    const ranked = [...artists.values()].sort((a, b) => b.plays - a.plays || a.name.localeCompare(b.name));
+    let rank = 0;
+    return ranked.map((artist, index) => {
+        const peakCount = Math.max(...artist.years.values());
+        if (index === 0 || artist.plays !== ranked[index - 1].plays) rank = index + 1;
+        return {
+            ...artist,
+            rank,
+            trackCount: artist.tracks.size,
+            peakYears: [...artist.years].filter(([, count]) => count === peakCount).map(([year]) => year).sort((a, b) => a - b)
+        };
+    });
+}
+
+function detectiveClues(artist) {
+    const rank = artist.rank <= 10 ? 'Top 10 artist by plays' : artist.rank <= 50 ? 'Top 50 artist by plays' : 'Outside your top 50 artists by plays';
+    const clues = [
+        `First listened in ${artist.firstYear}`,
+        `Most plays in ${artist.peakYears.join(' / ')}${artist.peakYears.length > 1 ? ' (tied)' : ''}`,
+        rank
+    ];
+    if (rounds <= totalRounds / 2) clues.push(`${artist.trackCount} distinct songs in your listening history`);
+    return clues;
+}
+
+function localDay(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function chooseDailyTrack(tracks, day) {
+    const candidates = tracks.slice(0, 200);
+    if (!candidates.length) return null;
+    let hash = 2166136261;
+    for (const char of day) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    return candidates[(hash >>> 0) % candidates.length];
+}
+
+function compareDailyGuess(guess, target) {
+    const numeric = (value, targetValue) => value === targetValue ? 'match' : value < targetValue ? 'higher' : 'lower';
+    const peak = guess.peakYears.some(year => target.peakYears.includes(year)) ? 'match'
+        : Math.max(...guess.peakYears) < Math.min(...target.peakYears) ? 'higher'
+            : Math.min(...guess.peakYears) > Math.max(...target.peakYears) ? 'lower' : 'different';
+    return {
+        artist: guess.artist === target.artist ? 'match' : 'different',
+        album: !guess.albums.length || !target.albums.length ? 'unknown'
+            : guess.artist === target.artist && guess.albums.some(album => target.albums.includes(album)) ? 'match' : 'different',
+        plays: numeric(guess.plays, target.plays),
+        minutes: numeric(guess.minutes, target.minutes),
+        skipRate: numeric(guess.skipRate, target.skipRate),
+        avgMinPerPlay: numeric(guess.avgMinPerPlay, target.avgMinPerPlay),
+        firstYear: numeric(guess.firstYear, target.firstYear),
+        peakYears: peak
+    };
+}
+
 function buildChainQuestions(data) {
     const rows = data.filter(d => !d.isPodcast && d.trackName).slice().sort((a, b) => a.ts - b.ts);
     const keyOf = row => JSON.stringify([row.trackName, row.artistName || '']);
@@ -116,30 +225,45 @@ function showStartScreen() {
             <p>Test your knowledge of your own listening habits with multiple game modes!</p>
 
             <div class="game-mode-grid">
-                <div class="game-mode-card" data-game="higher-lower">
+                <div class="game-mode-card" role="button" tabindex="0" data-game="higher-lower">
                     <div class="gm-icon">⬆️⬇️</div>
                     <h3>Higher or Lower</h3>
                     <p>Guess which artist/track you listened to more</p>
                 </div>
-                <div class="game-mode-card" data-game="guess-year">
+                <div class="game-mode-card" role="button" tabindex="0" data-game="guess-year">
                     <div class="gm-icon">📅</div>
                     <h3>Guess the Year</h3>
                     <p>In which year did you listen to this the most?</p>
                 </div>
-                <div class="game-mode-card" data-game="chain-game">
+                <div class="game-mode-card" role="button" tabindex="0" data-game="chain-game">
                     <div class="gm-icon">🔗</div>
                     <h3>Complete the Chain</h3>
                     <p>Which different track followed this one most often?</p>
                 </div>
-                <div class="game-mode-card" data-game="timeline">
+                <div class="game-mode-card" role="button" tabindex="0" data-game="timeline">
                     <div class="gm-icon">⏳</div>
                     <h3>First Listen Order</h3>
                     <p>Which track did you discover first?</p>
                 </div>
-                <div class="game-mode-card" data-game="guess-artist">
+                <div class="game-mode-card" role="button" tabindex="0" data-game="guess-artist">
                     <div class="gm-icon">🎤</div>
                     <h3>Guess the Artist</h3>
                     <p>Who performed this track from your history?</p>
+                </div>
+                <div class="game-mode-card" role="button" tabindex="0" data-game="detective">
+                    <div class="gm-icon">🔎</div>
+                    <h3>Musical Detective</h3>
+                    <p>Identify an artist from listening clues</p>
+                </div>
+                <div class="game-mode-card" role="button" tabindex="0" data-game="timeline-order">
+                    <div class="gm-icon">🗓️</div>
+                    <h3>Build Your Timeline</h3>
+                    <p>Place songs in chronological order</p>
+                </div>
+                <div class="game-mode-card" role="button" tabindex="0" data-game="daily">
+                    <div class="gm-icon">🧩</div>
+                    <h3>Daily Song Puzzle</h3>
+                    <p>Find today's song using your listening stats</p>
                 </div>
             </div>
 
@@ -161,15 +285,29 @@ function showStartScreen() {
                         <option value="20">20 rounds</option>
                     </select>
                 </div>
+                <div class="game-setting">
+                    <label for="game-timeline-basis">Build Your Timeline order</label>
+                    <select id="game-timeline-basis">
+                        <option value="first">First listen date</option>
+                        <option value="peak">Most-played year</option>
+                    </select>
+                </div>
             </div>
         </div>
     `;
 
     gameContainer.querySelectorAll('.game-mode-card').forEach(card => {
+        card.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                card.click();
+            }
+        });
         card.addEventListener('click', () => {
             gameType = card.dataset.game;
             gameMode = document.getElementById('game-category')?.value || 'artists';
             totalRounds = parseInt(document.getElementById('game-rounds')?.value) || 10;
+            timelineBasis = document.getElementById('game-timeline-basis')?.value === 'peak' ? 'peak' : 'first';
 
             // Chain game only for tracks
             if (gameType === 'chain-game') gameMode = 'tracks';
@@ -195,6 +333,24 @@ function startGame() {
         artistQuestions = bank.questions;
         artistChoices = bank.artists;
     }
+    if (gameType === 'detective') {
+        detectiveArtists = buildDetectiveArtists(window.spotifyData.full);
+        detectiveQuestions = [...detectiveArtists];
+    }
+    if (gameType === 'timeline-order') {
+        const tracks = buildTrackStats(window.spotifyData.full);
+        timelineTracks = shuffle(tracks.filter(track => timelineBasis === 'first' || track.peakYears.length === 1).slice(0, 200));
+        timelinePlaced = timelineTracks.length ? [timelineTracks.pop()] : [];
+    }
+    if (gameType === 'daily') {
+        dailyTracks = buildTrackStats(window.spotifyData.full);
+        dailyDate = localDay(new Date());
+        dailyTarget = chooseDailyTrack(dailyTracks, dailyDate);
+        dailyGuesses = [];
+        if (!dailyTarget) { showEndScreen('Not enough track data for the daily puzzle.'); return; }
+        renderDailyPuzzle();
+        return;
+    }
     nextRound();
 }
 
@@ -208,6 +364,8 @@ function nextRound() {
         case 'chain-game': renderChainGame(); break;
         case 'timeline': renderTimeline(); break;
         case 'guess-artist': renderGuessArtist(); break;
+        case 'detective': renderDetective(); break;
+        case 'timeline-order': renderTimelineOrder(); break;
         default: renderHigherLower();
     }
 }
@@ -491,6 +649,8 @@ function handleArtistChoice(e) {
     const correct = currentChallenge.correctAnswer;
     const btns = gameContainer.querySelectorAll('.chain-option-btn');
     btns.forEach(btn => btn.removeEventListener('click', handleArtistChoice));
+    const changeMode = document.getElementById('new-game-change-mode');
+    if (changeMode) changeMode.disabled = true;
     const isCorrect = chosen === correct;
     if (isCorrect) { score++; streak++; bestStreak = Math.max(bestStreak, streak); }
     else streak = 0;
@@ -500,6 +660,129 @@ function handleArtistChoice(e) {
     });
     showFeedback(isCorrect);
     setTimeout(nextRound, 2000);
+}
+
+function renderDetective() {
+    const signatures = new Map(detectiveArtists.map(artist => [artist.name, JSON.stringify(detectiveClues(artist))]));
+    const eligible = new Set(signatures.values()).size > 1 ? detectiveQuestions : [];
+    if (!eligible.length) { rounds--; showEndScreen('No more distinguishable artist clues are available.'); return; }
+    const artist = pickByDifficulty(eligible);
+    detectiveQuestions.splice(detectiveQuestions.indexOf(artist), 1);
+    const alternatives = detectiveArtists.filter(other => signatures.get(other.name) !== signatures.get(artist.name));
+    const options = shuffle([artist, ...shuffle(alternatives).slice(0, 3)]);
+    currentChallenge = { correctAnswer: artist.name };
+    gameContainer.innerHTML = `
+        <div class="game-play-screen">
+            ${gameHeader()}
+            <h2 class="game-question">Which artist matches these listening clues?</h2>
+            <ul class="game-detective-clues">${detectiveClues(artist).map(clue => `<li>${esc(clue)}</li>`).join('')}</ul>
+            <div class="game-chain-options">
+                ${options.map(artist => `<button class="chain-option-btn" data-answer="${escAttr(artist.name)}">${esc(artist.name)}</button>`).join('')}
+            </div>
+            <button type="button" class="game-button game-button-secondary game-change-mode" id="new-game-change-mode">Change mode</button>
+        </div>`;
+    gameContainer.querySelectorAll('.chain-option-btn').forEach(btn => btn.addEventListener('click', handleArtistChoice));
+    document.getElementById('new-game-change-mode')?.addEventListener('click', showStartScreen);
+}
+
+function timelineValue(track) {
+    return timelineBasis === 'peak' ? track.peakYears[0] : track.firstDate;
+}
+
+function renderTimelineOrder() {
+    if (!timelineTracks.length) { rounds--; showEndScreen('No more songs with usable timeline dates are available.'); return; }
+    const track = timelineTracks.pop();
+    currentChallenge = { track };
+    const slot = index => `<li class="timeline-slot-item"><button type="button" class="timeline-slot" data-slot="${index}">Place here</button></li>`;
+    const placed = timelinePlaced.map((item, index) => `${slot(index)}<li>
+        <strong>${esc(item.name)}</strong><span>${esc(item.artist)} · ${timelineBasis === 'peak' ? timelineValue(item) : formatDate(timelineValue(item))}</span>
+    </li>`).join('');
+    gameContainer.innerHTML = `
+        <div class="game-play-screen">
+            ${gameHeader()}
+            <h2 class="game-question">Where does this song belong?</h2>
+            <p class="game-instructions">Order by ${timelineBasis === 'peak' ? 'most-played year' : 'first listen date'}, oldest first. Equal dates can go in either order.</p>
+            <div class="game-subject"><div class="gs-name">${esc(track.name)}</div><div class="gs-sub">${esc(track.artist)}</div></div>
+            <ol class="game-timeline">${placed}${slot(timelinePlaced.length)}</ol>
+            <button type="button" class="game-button game-button-secondary game-change-mode" id="new-game-change-mode">Change mode</button>
+        </div>`;
+    gameContainer.querySelectorAll('.timeline-slot').forEach(btn => btn.addEventListener('click', handleTimelineSlot));
+    document.getElementById('new-game-change-mode')?.addEventListener('click', showStartScreen);
+}
+
+function handleTimelineSlot(e) {
+    const index = Number(e.currentTarget.dataset.slot);
+    const track = currentChallenge.track;
+    const value = timelineValue(track);
+    const isCorrect = (index === 0 || timelineValue(timelinePlaced[index - 1]) <= value)
+        && (index === timelinePlaced.length || value <= timelineValue(timelinePlaced[index]));
+    gameContainer.querySelectorAll('.timeline-slot').forEach(btn => {
+        btn.removeEventListener('click', handleTimelineSlot);
+        btn.disabled = true;
+    });
+    const changeMode = document.getElementById('new-game-change-mode');
+    if (changeMode) changeMode.disabled = true;
+    if (isCorrect) { score++; streak++; bestStreak = Math.max(bestStreak, streak); }
+    else streak = 0;
+    const position = timelinePlaced.findIndex(item => timelineValue(item) > value);
+    timelinePlaced.splice(position < 0 ? timelinePlaced.length : position, 0, track);
+    showFeedback(isCorrect);
+    gameContainer.querySelector('.game-feedback').textContent += ` ${track.name}: ${timelineBasis === 'peak' ? value : formatDate(value)}.`;
+    setTimeout(nextRound, 2000);
+}
+
+function renderDailyPuzzle() {
+    const won = dailyGuesses.some(track => track.key === dailyTarget.key);
+    const finished = won || dailyGuesses.length >= DAILY_ATTEMPTS;
+    const cell = (value, status, category = false) => {
+        const labels = { match: 'Match', higher: 'Target is higher ↑', lower: 'Target is lower ↓', different: 'Different', unknown: 'Unavailable' };
+        const symbols = { match: '✓', higher: '↑', lower: '↓', different: '≠', unknown: 'Unavailable' };
+        const description = escAttr(`${value}: ${labels[status]}`);
+        const indicator = category && status !== 'unknown' ? '' : `<small role="img" aria-label="${escAttr(labels[status])}">${symbols[status]}</small>`;
+        return `<td class="daily-${status}${category ? ' daily-category' : ''}" aria-label="${description}"><strong>${esc(String(value))}</strong>${indicator}</td>`;
+    };
+    const rows = dailyGuesses.map(track => {
+        const result = compareDailyGuess(track, dailyTarget);
+        return `<tr><th scope="row">${esc(track.name)}</th>
+            ${cell(track.artist, result.artist, true)}${cell(track.albums.join(' / ') || 'Unavailable', result.album, true)}${cell(track.plays, result.plays)}${cell(track.minutes, result.minutes)}
+            ${cell(`${track.skipRate.toFixed(1)}%`, result.skipRate)}${cell(track.avgMinPerPlay.toFixed(2), result.avgMinPerPlay)}
+            ${cell(track.firstYear, result.firstYear)}${cell(track.peakYears.join(' / '), result.peakYears)}</tr>`;
+    }).join('');
+    gameContainer.innerHTML = `
+        <div class="game-play-screen daily-puzzle">
+            <div class="game-mode-label">🧩 Daily Song Puzzle · ${formatDate(dailyDate)}</div>
+            <h2 class="game-question">Find today's song</h2>
+            <p class="game-instructions">Guess a song from your history. Artist and album are green for a match or red for a difference; missing album data is unavailable. ↑ means the target is higher; ↓ means lower. Skips use your analysis settings, and a match in any peak year counts. Each local day picks one song from your top 200; replay it as often as you like.</p>
+            <p class="game-instructions" role="status">${dailyGuesses.length}/${DAILY_ATTEMPTS} guesses${won ? ' · Correct!' : finished ? ` · Answer: ${esc(dailyTarget.name)} — ${esc(dailyTarget.artist)}` : ''}</p>
+            ${rows ? `<div class="daily-table-wrap" tabindex="0" role="region" aria-label="Daily puzzle guesses"><table class="daily-table"><thead><tr><th scope="col">Guess</th><th scope="col">Artist</th><th scope="col">Album</th><th scope="col">Plays</th><th scope="col">Minutes</th><th scope="col">Skip rate</th><th scope="col">Avg min/play</th><th scope="col">First year</th><th scope="col">Peak year</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+            ${finished ? '<button type="button" class="game-button" id="daily-retry">Try again</button>' : `
+                <label for="daily-search">Search for a song or artist</label>
+                <input id="daily-search" type="search" autocomplete="off" placeholder="Type a song or artist">
+                <div class="game-chain-options daily-suggestions" aria-label="Songs to guess"></div>`}
+            <button type="button" class="game-button game-button-secondary" id="daily-change-mode">Change mode</button>
+        </div>`;
+    document.getElementById('daily-retry')?.addEventListener('click', startGame);
+    document.getElementById('daily-change-mode')?.addEventListener('click', showStartScreen);
+    if (!finished) {
+        const input = document.getElementById('daily-search');
+        input.addEventListener('input', () => renderDailySuggestions(input.value));
+        renderDailySuggestions('');
+    }
+}
+
+function renderDailySuggestions(query) {
+    const suggestions = gameContainer.querySelector('.daily-suggestions');
+    const text = query.trim().toLowerCase();
+    const used = new Set(dailyGuesses.map(track => track.key));
+    const matches = dailyTracks.map((track, index) => ({ track, index }))
+        .filter(({ track }) => !used.has(track.key) && `${track.name} ${track.artist}`.toLowerCase().includes(text)).slice(0, 10);
+    suggestions.innerHTML = matches.length ? matches.map(({ track, index }) =>
+        `<button type="button" class="chain-option-btn" data-index="${index}">${esc(track.name)} <span>— ${esc(track.artist)}</span></button>`
+    ).join('') : '<p class="game-instructions">No matching unguessed songs.</p>';
+    suggestions.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+        dailyGuesses.push(dailyTracks[Number(btn.dataset.index)]);
+        renderDailyPuzzle();
+    }));
 }
 
 function handleTimelineChoice(e) {
@@ -528,7 +811,7 @@ function handleTimelineChoice(e) {
 //  SHARED UI HELPERS
 // ═══════════════════════════════════════════
 function gameHeader() {
-    const typeNames = { 'higher-lower': '⬆️⬇️ Higher or Lower', 'guess-year': '📅 Guess the Year', 'chain-game': '🔗 Complete the Chain', 'timeline': '⏳ First Listen Order', 'guess-artist': '🎤 Guess the Artist' };
+    const typeNames = { 'higher-lower': '⬆️⬇️ Higher or Lower', 'guess-year': '📅 Guess the Year', 'chain-game': '🔗 Complete the Chain', 'timeline': '⏳ First Listen Order', 'guess-artist': '🎤 Guess the Artist', 'detective': '🔎 Musical Detective', 'timeline-order': '🗓️ Build Your Timeline' };
     return `<div class="game-header">
         <div class="game-mode-label">${typeNames[gameType] || 'Game'}</div>
         <div class="game-stats-row">
