@@ -7241,38 +7241,112 @@ details.deepdive-section {
     line-height: 1.8;
 }
 
+.timeline-game {
+    max-width: 1050px;
+}
+
+.game-timeline-scroll {
+    overflow-x: auto;
+    padding: 0.5rem 0 1rem;
+    scrollbar-color: var(--gray-light) transparent;
+}
+
 .game-timeline {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    width: max-content;
     list-style: none;
-    max-width: 500px;
     margin: 0 auto;
     padding: 0;
 }
 
-.game-timeline li:not(.timeline-slot-item) {
-    padding: 0.8rem;
-    border: 1px solid var(--gray);
+.game-timeline::before {
+    content: '';
+    position: absolute;
+    top: 21px;
+    left: 32px;
+    right: 32px;
+    height: 3px;
+    background: var(--green);
+    opacity: 0.5;
+}
+
+.timeline-event {
+    position: relative;
+    flex: 0 0 180px;
+    padding-top: 52px;
+}
+
+.timeline-event::before {
+    content: '';
+    position: absolute;
+    top: 15px;
+    left: calc(50% - 7px);
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 0 4px var(--dark);
+}
+
+.timeline-event-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-height: 120px;
+    padding: 0.9rem;
+    background: var(--dark);
+    border: 1px solid var(--gray-light);
     border-radius: var(--radius);
     overflow-wrap: anywhere;
 }
 
-.game-timeline li span {
-    display: block;
+.timeline-event-date {
+    color: var(--green);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.timeline-event-artist {
     color: var(--text-muted);
     font-size: 0.85rem;
 }
 
+.timeline-slot-item {
+    position: relative;
+    flex: 0 0 64px;
+    display: flex;
+    justify-content: center;
+}
+
 .timeline-slot {
-    display: block;
-    width: 100%;
-    padding: 0.4rem;
+    width: 44px;
+    height: 44px;
+    padding: 0;
     color: var(--green);
-    background: transparent;
-    border: 1px dashed var(--gray-light);
+    background: var(--dark);
+    border: 2px solid var(--green);
+    border-radius: 50%;
+    font-size: 1.5rem;
+    line-height: 1;
     cursor: pointer;
 }
 
-.timeline-slot:focus-visible {
+.timeline-slot:hover:not(:disabled) {
+    color: var(--dark);
+    background: var(--green);
+}
+
+.timeline-slot:focus-visible,
+.game-timeline-scroll:focus-visible {
     outline: 2px solid var(--green);
+    outline-offset: 3px;
+}
+
+.timeline-slot:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 .game-change-mode {

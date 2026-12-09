@@ -116,10 +116,12 @@ function buildDetectiveArtists(data) {
     data.forEach(row => {
         if (row.isPodcast || !row.trackName || !Number.isInteger(row.year)) return;
         store.getArtistNames(row).forEach(name => {
-            if (!artists.has(name)) artists.set(name, { name, firstYear: row.year, plays: 0, tracks: new Set(), years: new Map() });
+            if (!artists.has(name)) artists.set(name, { name, firstYear: row.year, lastYear: row.year, plays: 0, minutes: 0, tracks: new Set(), years: new Map() });
             const artist = artists.get(name);
             artist.firstYear = Math.min(artist.firstYear, row.year);
+            artist.lastYear = Math.max(artist.lastYear, row.year);
             artist.plays++;
+            artist.minutes += row.durationMin;
             artist.tracks.add(JSON.stringify([row.trackName, row.artistName || '']));
             artist.years.set(row.year, (artist.years.get(row.year) || 0) + 1);
         });
@@ -133,6 +135,7 @@ function buildDetectiveArtists(data) {
             ...artist,
             rank,
             trackCount: artist.tracks.size,
+            peakCount,
             peakYears: [...artist.years].filter(([, count]) => count === peakCount).map(([year]) => year).sort((a, b) => a - b)
         };
     });
@@ -143,9 +146,16 @@ function detectiveClues(artist) {
     const clues = [
         `First listened in ${artist.firstYear}`,
         `Most plays in ${artist.peakYears.join(' / ')}${artist.peakYears.length > 1 ? ' (tied)' : ''}`,
-        rank
+        rank,
+        `Last listened in ${artist.lastYear}`,
+        `Listened in ${artist.years.size} distinct ${artist.years.size === 1 ? 'year' : 'years'}`,
+        `${artist.plays} total plays`,
+        `${Math.round(artist.minutes)} minutes listened`
     ];
-    if (rounds <= totalRounds / 2) clues.push(`${artist.trackCount} distinct songs in your listening history`);
+    if (rounds <= totalRounds / 2) {
+        clues.push(`${artist.trackCount} distinct songs in your listening history`);
+        clues.push(`${artist.peakCount} plays in each peak year`);
+    }
     return clues;
 }
 
@@ -702,17 +712,26 @@ function renderTimelineOrder() {
     if (!timelineTracks.length) { rounds--; showEndScreen('No more songs with usable timeline dates are available.'); return; }
     const track = timelineTracks.pop();
     currentChallenge = { track };
-    const slot = index => `<li class="timeline-slot-item"><button type="button" class="timeline-slot" data-slot="${index}">Place here</button></li>`;
-    const placed = timelinePlaced.map((item, index) => `${slot(index)}<li>
-        <strong>${esc(item.name)}</strong><span>${esc(item.artist)} · ${timelineBasis === 'peak' ? timelineValue(item) : formatDate(timelineValue(item))}</span>
+    const describe = item => `${item.name} — ${item.artist}`;
+    const slot = index => {
+        const label = index === 0 ? `Place before ${describe(timelinePlaced[0])}`
+            : index === timelinePlaced.length ? `Place after ${describe(timelinePlaced[index - 1])}`
+                : `Place between ${describe(timelinePlaced[index - 1])} and ${describe(timelinePlaced[index])}`;
+        return `<li class="timeline-slot-item"><button type="button" class="timeline-slot" data-slot="${index}" aria-label="${escAttr(label)}" title="${escAttr(label)}"><span aria-hidden="true">+</span></button></li>`;
+    };
+    const placed = timelinePlaced.map((item, index) => `${slot(index)}<li class="timeline-event">
+        <div class="timeline-event-card"><span class="timeline-event-date">${timelineBasis === 'peak' ? timelineValue(item) : esc(formatDate(timelineValue(item)))}</span>
+        <strong>${esc(item.name)}</strong><span class="timeline-event-artist">${esc(item.artist)}</span></div>
     </li>`).join('');
     gameContainer.innerHTML = `
-        <div class="game-play-screen">
+        <div class="game-play-screen timeline-game">
             ${gameHeader()}
             <h2 class="game-question">Where does this song belong?</h2>
-            <p class="game-instructions">Order by ${timelineBasis === 'peak' ? 'most-played year' : 'first listen date'}, oldest first. Equal dates can go in either order.</p>
+            <p class="game-instructions">Order by ${timelineBasis === 'peak' ? 'most-played year' : 'first listen date'}, oldest first. Select a + on the timeline to place the song. Scroll horizontally to see more. Equal dates can go in either order.</p>
             <div class="game-subject"><div class="gs-name">${esc(track.name)}</div><div class="gs-sub">${esc(track.artist)}</div></div>
-            <ol class="game-timeline">${placed}${slot(timelinePlaced.length)}</ol>
+            <div class="game-timeline-scroll" role="region" aria-label="Chronological timeline, scroll horizontally for more songs" tabindex="0">
+                <ol class="game-timeline">${placed}${slot(timelinePlaced.length)}</ol>
+            </div>
             <button type="button" class="game-button game-button-secondary game-change-mode" id="new-game-change-mode">Change mode</button>
         </div>`;
     gameContainer.querySelectorAll('.timeline-slot').forEach(btn => btn.addEventListener('click', handleTimelineSlot));

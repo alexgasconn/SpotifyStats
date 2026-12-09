@@ -219,11 +219,22 @@ test('detective clues use real history, handle collaborations and tied peak year
     assert.equal(a.plays, 3);
     assert.equal(a.trackCount, 3);
     assert.equal(a.rank, 1);
+    assert.equal(a.lastYear, 2020);
+    assert.equal(a.minutes, 6);
+    assert.equal(a.years.size, 2);
+    assert.equal(a.peakCount, 2);
     assert.deepEqual(Array.from(c.peakYears), [2021, 2022]);
     app.run('rounds = 1; totalRounds = 10');
-    assert.equal(app.context.detectiveClues(a).length, 4);
+    const early = Array.from(app.context.detectiveClues(a));
+    assert.equal(early.length, 9);
+    assert.ok(early.includes('Last listened in 2020'));
+    assert.ok(early.includes('Listened in 2 distinct years'));
+    assert.ok(early.includes('3 total plays'));
+    assert.ok(early.includes('6 minutes listened'));
+    assert.ok(early.includes('2 plays in each peak year'));
     app.run('rounds = 10');
-    assert.equal(app.context.detectiveClues(a).length, 3);
+    assert.equal(app.context.detectiveClues(a).length, 7);
+    assert.ok(!app.context.detectiveClues(a).includes('2 plays in each peak year'));
     assert.match(app.context.detectiveClues(c).join(' '), /2021 \/ 2022 \(tied\)/);
     app.run("gameType = 'detective'; startGame()");
     assert.match(app.container.innerHTML, /Which artist matches these listening clues/);
@@ -397,6 +408,22 @@ test('daily puzzle shows success or reveals the answer after six guesses', () =>
     assert.match(app.container.innerHTML, /aria-label="Target is lower ↓">↓<\/small>/);
     assert.doesNotMatch(app.container.innerHTML, />Target is lower/);
     assert.doesNotMatch(app.container.innerHTML, /id="daily-search"/);
+});
+
+test('timeline renders accessible placement slots between chronological song cards', () => {
+    const rows = [
+        play('2020-01-01', 'A & One', 'Artist'),
+        play('2021-01-01', 'B', 'Artist'),
+        play('2022-01-01', 'C', 'Artist')
+    ];
+    const app = game(rows);
+    app.run("timelineBasis = 'first'; timelinePlaced = buildTrackStats(window.spotifyData.full).slice(0, 2); timelineTracks = [buildTrackStats(window.spotifyData.full)[2]]; renderTimelineOrder()");
+    assert.match(app.container.innerHTML, /class="game-timeline-scroll" role="region"/);
+    assert.match(app.container.innerHTML, /data-slot="0" aria-label="Place before A &amp; One — Artist"/);
+    assert.match(app.container.innerHTML, /data-slot="1" aria-label="Place between A &amp; One — Artist and B — Artist"/);
+    assert.match(app.container.innerHTML, /data-slot="2" aria-label="Place after B — Artist"/);
+    assert.equal((app.container.innerHTML.match(/class="timeline-event-card"/g) || []).length, 2);
+    assert.doesNotMatch(app.container.innerHTML, /class="timeline-event-date">2022/);
 });
 
 test('timeline placements accept equal dates, score errors and keep the revealed timeline sorted', () => {
