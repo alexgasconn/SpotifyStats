@@ -16,7 +16,6 @@ let albumsSortBy = 'plays';
 let configuredTopN = null;
 let configuredData = null;
 let recentPeriod = 'month';
-let rankingMode = 'accumulated';
 let rankingYear = 'all';
 let rankingEntity = 'artistName';
 let rankingMetric = 'plays';
@@ -31,7 +30,6 @@ export function renderOverview() {
         artistsSortBy = 'plays';
         albumsSortBy = 'plays';
         recentPeriod = 'month';
-        rankingMode = 'accumulated';
         rankingYear = 'all';
         rankingEntity = 'artistName';
         rankingMetric = 'plays';
@@ -83,66 +81,50 @@ function renderRecentListening(data) {
     section.hidden = !insights;
     if (!insights) return;
     const cards = document.getElementById('overview-recent-cards');
-    const card = (label, entity, type, description, emptyTitle) => {
-        const attrs = entity ? `type="button" data-detail-type="${type}" data-detail-name="${escAttr(entity.name)}" data-detail-extra="${escAttr(entity.artistName || '')}"` : '';
-        const tag = entity ? 'button' : 'div';
-        return `<${tag} class="overview-recent-card" ${attrs}><span>${label}</span><strong>${esc(entity?.name || emptyTitle)}</strong><small>${description}</small></${tag}>`;
-    };
     cards.innerHTML = buildMovementList('Top 3 artist share gains', insights.risers, 'artist', 'up', insights.baselineAvailable, true)
-        + buildMovementList('Top 3 artist share losses', insights.fallers, 'artist', 'down', insights.baselineAvailable, true)
-        + card('Your obsession', insights.obsession, 'track', insights.obsession ? `${insights.obsession.share.toFixed(1)}% of music plays in this ${recentPeriod} · ${insights.obsession.plays.toLocaleString()} plays · ${esc(insights.obsession.artistName)}` : '', 'No song data')
-        + card('Leader change', insights.leader, 'artist', insights.tiedLeaders ? 'Several artists share first place; no unique leader.'
-            : !insights.baselineAvailable ? 'No previous period data to establish a change.'
-                : insights.leaderChanged ? `New #1 by plays. Previously: ${esc(insights.previousLeaders.join(', '))}` : 'Still #1 by plays; no leader change.',
-        insights.tiedLeaders ? 'Tied at #1' : 'No artist data');
+        + buildMovementList('Top 3 artist share losses', insights.fallers, 'artist', 'down', insights.baselineAvailable, true);
     bindOverviewDetails(cards);
     document.getElementById('overview-recent-note').textContent = `By music plays, within dashboard filters. Latest data: ${formatDate(insights.asOf)}. Current ${recentPeriod}: ${formatDate(insights.start)} through that date; compared with the preceding calendar ${recentPeriod} starting ${formatDate(insights.previousStart)}. Biggest share gains and losses among artists ranked in the top 25 before or after. pp = percentage points, not percentage growth. Period lengths may differ.`;
+    setupSortSelect('overview-recent-period', recentPeriod, value => { recentPeriod = value; renderRecentListening(data); });
+    setupRankingHighlights(data);
+}
+
+function setupRankingHighlights(data) {
     const details = document.getElementById('overview-ranking-changes');
     const yearSelect = document.getElementById('overview-ranking-year');
     const years = [...new Set(data.filter(row => !row.isPodcast && row.trackName).map(row => row.year))].sort((a, b) => b - a);
-    yearSelect.innerHTML = '<option value="all">All time</option>' + years.map(year => `<option value="${year}">${year} annual</option>`).join('');
+    yearSelect.innerHTML = '<option value="all">Latest available</option>' + years.map(year => `<option value="${year}">${year}</option>`).join('');
     if (rankingYear !== 'all' && !years.includes(Number(rankingYear))) rankingYear = 'all';
-    const renderChanges = () => {
-        if (!details.open) return;
-        const result = store.calculateRankingMovement(data, rankingEntity, rankingMetric, {
-            period: recentPeriod, mode: rankingMode, year: rankingYear === 'all' ? null : Number(rankingYear)
-        });
-        const type = { artistName: 'artist', trackName: 'track', albumName: 'album' }[rankingEntity];
-        const periodResult = rankingMode === 'period' ? result : store.calculateRankingMovement(data, rankingEntity, rankingMetric, {
-            period: recentPeriod, mode: 'period', year: rankingYear === 'all' ? null : Number(rankingYear)
-        });
-        const allTimeResult = rankingMode === 'accumulated' && rankingYear === 'all' ? result
-            : store.calculateRankingMovement(data, rankingEntity, rankingMetric, { period: recentPeriod });
-        const highlights = document.getElementById('overview-ranking-highlights');
-        highlights.innerHTML = [[`This ${recentPeriod} vs previous ${recentPeriod}`, periodResult], ['All-time ranking movement', allTimeResult]]
-            .map(([title, movement]) => `<section class="overview-movement-scope"><h4>${title}</h4>
-                <p class="overview-chart-note">${movement.mode === 'period' ? `Period starting ${formatDate(movement.start)}, as of ${formatDate(movement.asOf)}.` : `Accumulated through ${formatDate(movement.asOf)}, compared with the ranking before ${formatDate(movement.start)}.`}</p>
-                <div class="overview-movement-columns">
-                    ${buildMovementList('Top 3 rises', movement.risers, type, 'up', movement.baselineAvailable)}
-                    ${buildMovementList('Top 3 falls', movement.fallers, type, 'down', movement.baselineAvailable)}
-                </div></section>`).join('');
-        bindOverviewDetails(highlights);
-        const note = rankingMode === 'accumulated'
-            ? `Accumulated ${rankingYear === 'all' ? 'all-time' : rankingYear} ranking at ${formatDate(result.asOf)} vs the snapshot before ${formatDate(result.start)}.`
-            : `Calendar ${recentPeriod} starting ${formatDate(result.start)} through ${formatDate(result.asOf)} vs the preceding ${recentPeriod} starting ${formatDate(result.previousStart)}. Year selection sets the snapshot date; comparisons can cross year boundaries.`;
-        document.getElementById('overview-ranking-note').textContent = `${note} Highlights require a top 25 position before or after; declines include items no longer ranked. Gains need a previous rank; new entries are listed in the top 10 table. Equal values share a rank. New = absent from the previous ranking; n/a = no baseline. ${rankingMetric === 'points' ? 'Top list points are recalculated within each snapshot; boundary weeks may be partial.' : ''}`;
-        document.getElementById('overview-ranking-caption').textContent = `Top 10 by ${rankingMetric} · ${rankingMode === 'accumulated' ? 'Accumulated' : 'Period comparison'}`;
-        const rows = document.getElementById('overview-ranking-rows');
-        rows.innerHTML = result.items.length ? result.items.map(item => {
-            const change = item.movement === 'new' ? 'New' : item.movement === 'no-baseline' ? 'n/a' : item.change > 0 ? `+${item.change}` : item.change < 0 ? String(item.change) : '=';
-            return `<tr><td>#${item.rank}</td><td class="${item.change > 0 ? 'ranking-up' : item.change < 0 ? 'ranking-down' : ''}">${change}</td><th scope="row"><button type="button" class="overview-detail-link" data-detail-type="${type}" data-detail-name="${escAttr(item.name)}" data-detail-extra="${escAttr(item.artistName || '')}">${esc(item.name)}${type === 'artist' ? '' : `<small>${esc(item.artistName)}</small>`}</button></th><td>${item.previousRank === null ? '-' : `#${item.previousRank}`}</td><td>${item[rankingMetric].toLocaleString()}</td></tr>`;
-        }).join('') : '<tr><td colspan="5">No ranked items in this snapshot.</td></tr>';
-        bindOverviewDetails(rows);
-    };
-    setupSortSelect('overview-recent-period', recentPeriod, value => { recentPeriod = value; renderRecentListening(data); });
+    const renderChanges = () => renderRankingHighlights(data);
     for (const [id, value, update] of [
-        ['overview-ranking-mode', rankingMode, value => { rankingMode = value; }],
         ['overview-ranking-year', rankingYear, value => { rankingYear = value; }],
         ['overview-ranking-entity', rankingEntity, value => { rankingEntity = value; }],
         ['overview-ranking-metric', rankingMetric, value => { rankingMetric = value; }]
     ]) setupSortSelect(id, value, next => { update(next); renderChanges(); });
     details.ontoggle = renderChanges;
     renderChanges();
+}
+
+function renderRankingHighlights(data) {
+    if (!document.getElementById('overview-ranking-changes').open) return;
+    const type = { artistName: 'artist', trackName: 'track', albumName: 'album' }[rankingEntity];
+    const periods = ['week', 'month', 'year'].map(period => [
+        `This ${period} vs previous ${period}`,
+        store.calculateRankingMovement(data, rankingEntity, rankingMetric, {
+            period, mode: 'period', year: rankingYear === 'all' ? null : Number(rankingYear)
+        })
+    ]);
+    const allTime = store.calculateRankingMovement(data, rankingEntity, rankingMetric, { period: recentPeriod });
+    const highlights = document.getElementById('overview-ranking-highlights');
+    highlights.innerHTML = [...periods, ['All-time ranking movement', allTime]]
+        .map(([title, movement]) => `<section class="overview-movement-scope"><h4>${title}</h4>
+            <p class="overview-chart-note">${movement.mode === 'period' ? `Period starting ${formatDate(movement.start)}, as of ${formatDate(movement.asOf)}.` : `Accumulated through ${formatDate(movement.asOf)}, compared with the ranking before ${formatDate(movement.start)}.`}</p>
+            <div class="overview-movement-columns">
+                ${buildMovementList('Top 3 rises', movement.risers, type, 'up', movement.baselineAvailable)}
+                ${buildMovementList('Top 3 falls', movement.fallers, type, 'down', movement.baselineAvailable)}
+            </div></section>`).join('');
+    bindOverviewDetails(highlights);
+    document.getElementById('overview-ranking-note').textContent = `Each calendar period is compared with the preceding period; the snapshot year applies to these comparisons, which can cross year boundaries. All-time compares the latest filtered ranking with its ranking before the selected ${recentPeriod} began. Highlights require a top 25 position before or after; declines include items no longer ranked. New entries without a previous rank are not shown as gains. Equal values share a rank. ${rankingMetric === 'points' ? 'Top list points are recalculated within each snapshot; boundary weeks may be partial.' : ''}`;
 }
 
 function renderKPIs(data) {

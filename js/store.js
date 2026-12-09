@@ -610,16 +610,9 @@ export function calculateRecentListeningInsights(data, period = 'month') {
         .sort((a, b) => b.gain - a.gain || b.plays - a.plays || a.name.localeCompare(b.name)).slice(0, 3);
     const fallers = shares.filter(row => row.gain < 0)
         .sort((a, b) => a.gain - b.gain || a.previousRank - b.previousRank || a.name.localeCompare(b.name)).slice(0, 3);
-    const song = calculateTopItems(currentRows, 'trackName', 'plays', 1)[0];
-    const leaders = current.filter(row => row.rank === 1);
-    const previousLeaders = previous.filter(row => row.rank === 1);
     return {
         asOf: formatLocalDate(new Date(asOf)), start: formatLocalDate(start), previousStart: formatLocalDate(previousStart),
-        baselineAvailable: previousRows.length > 0, rising: risers[0] || null, risers, fallers,
-        obsession: song ? { ...song, share: song.plays / currentRows.length * 100 } : null,
-        leader: leaders.length === 1 ? leaders[0] : null, tiedLeaders: leaders.length > 1,
-        leaderChanged: previousRows.length > 0 && leaders.length === 1 && !previousLeaders.some(row => row.key === leaders[0].key),
-        previousLeaders: previousLeaders.map(row => row.name)
+        baselineAvailable: previousRows.length > 0, risers, fallers
     };
 }
 

@@ -1086,35 +1086,6 @@ header {
     gap: 0.75rem;
 }
 
-.overview-recent-card {
-    background: var(--dark);
-    border: 1px solid var(--gray);
-    border-radius: var(--radius);
-    padding: 1rem;
-    text-align: left;
-    font: inherit;
-    color: var(--text);
-    overflow-wrap: anywhere;
-}
-
-button.overview-recent-card {
-    cursor: pointer;
-}
-
-.overview-recent-card span,
-.overview-recent-card small {
-    display: block;
-    color: var(--text-muted);
-    font-size: 0.8rem;
-    line-height: 1.5;
-}
-
-.overview-recent-card strong {
-    display: block;
-    margin: 0.35rem 0;
-    color: var(--green);
-}
-
 .overview-movers-card {
     padding: 0.9rem;
     background: var(--dark);
@@ -1205,16 +1176,6 @@ button.overview-recent-card {
     margin-bottom: 0.4rem;
 }
 
-.overview-ranking-table-details {
-    margin-top: 0.75rem;
-}
-
-.overview-ranking-table-details > summary {
-    cursor: pointer;
-    color: var(--text-muted);
-    padding: 0.5rem 0;
-}
-
 .overview-recent .ranking-up {
     color: var(--green);
 }
@@ -1233,58 +1194,8 @@ button.overview-recent-card {
     font-size: 0.9rem;
 }
 
-.overview-ranking-table-wrap {
-    overflow: auto;
-    max-height: 480px;
-}
-
-.overview-ranking-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.85rem;
-}
-
-.overview-ranking-table caption {
-    text-align: left;
-    color: var(--text-muted);
-    padding: 0.5rem;
-}
-
-.overview-ranking-table td,
-.overview-ranking-table th {
-    text-align: left;
-    padding: 0.6rem;
-    border-bottom: 1px solid var(--gray);
-}
-
-.overview-ranking-table thead th {
-    position: sticky;
-    top: 0;
-    background: var(--dark);
-}
-
-.overview-detail-link {
-    background: none;
-    border: 0;
-    color: var(--text);
-    text-align: left;
-    font: inherit;
-    cursor: pointer;
-    overflow-wrap: anywhere;
-}
-
-.overview-detail-link small {
-    display: block;
-    color: var(--text-muted);
-}
-
-.overview-ranking-table .ranking-up,
 .wc-rank-metric .wc-rank-share {
     color: var(--green);
-}
-
-.overview-ranking-table .ranking-down {
-    color: #ff8c94;
 }
 
 .top-n-controls {
@@ -3147,8 +3058,7 @@ details.deepdive-section {
 .top-items-table,
 .forecast-table-wrap,
 .compare-table-wrap,
-.detail-period-table-wrap,
-.overview-ranking-table-wrap {
+.detail-period-table-wrap {
     scrollbar-color: var(--gray-light) transparent;
     scrollbar-width: thin;
 }

@@ -81,8 +81,8 @@ function overview(data) {
     };
     for (const id of ['kpi-grid', 'overview-fun-facts', 'timeline-metric-note', 'timeline-metric', 'tracks-sort-by', 'artists-sort-by', 'albums-sort-by',
         'overview-recent', 'overview-recent-cards', 'overview-recent-note', 'overview-recent-period',
-        'overview-ranking-changes', 'overview-ranking-year', 'overview-ranking-mode', 'overview-ranking-entity',
-        'overview-ranking-metric', 'overview-ranking-note', 'overview-ranking-caption', 'overview-ranking-rows', 'overview-ranking-highlights']) make(id);
+        'overview-ranking-changes', 'overview-ranking-year', 'overview-ranking-entity',
+        'overview-ranking-metric', 'overview-ranking-note', 'overview-ranking-highlights']) make(id);
     const buttons = (values, key) => {
         const result = values.map(value => {
             const button = make();
@@ -285,7 +285,7 @@ test('share highlights include three gains and losses, with disappeared artists 
     assert.match(cards, /ranking-down[^>]*>▼ -35.0 pp/);
 });
 
-test('recent cards use listening share rather than raw growth, handle ties and do not skip missing previous periods', () => {
+test('recent cards use listening share rather than raw growth and do not skip missing previous periods', () => {
     const data = [
         ...repeat(8, entry('2025-01-01', 'A', 2, { artistName: 'A' })),
         ...repeat(2, entry('2025-01-02', 'B', 2, { artistName: 'B' })),
@@ -293,52 +293,50 @@ test('recent cards use listening share rather than raw growth, handle ties and d
         ...repeat(7, entry('2025-02-02', 'B', 2, { artistName: 'B' }))
     ];
     const stats = store.calculateRecentListeningInsights(data);
-    assert.equal(stats.rising.name, 'B');
-    assert.equal(stats.rising.gain, 50);
-    assert.equal(stats.obsession.name, 'B');
-    assert.equal(stats.obsession.share, 70);
-    assert.equal(stats.leader.name, 'B');
-    assert.equal(stats.leaderChanged, true);
+    assert.equal(stats.risers[0].name, 'B');
+    assert.equal(stats.risers[0].gain, 50);
     const noPrevious = store.calculateRecentListeningInsights([data[0], entry('2025-03-01')]);
     assert.equal(noPrevious.baselineAvailable, false);
-    assert.equal(noPrevious.rising, null);
-    assert.equal(noPrevious.leaderChanged, false);
-    const tie = store.calculateRecentListeningInsights([entry('2025-02-01', 'A', 2, { artistName: 'A' }), entry('2025-02-01', 'B', 2, { artistName: 'B' })]);
-    assert.equal(tie.tiedLeaders, true);
-    assert.equal(tie.leader, null);
+    assert.deepEqual(noPrevious.risers, []);
     assert.equal(store.calculateRecentListeningInsights([{ ...data[0], isPodcast: true }]), null);
 });
 
-test('Overview shows visual share movers and both configurable ranking comparisons without resetting choices', () => {
+test('Overview shows four ranking comparisons and preserves controls across rerenders', () => {
     const app = overview([entry('2024-12-01'), entry('2025-01-01'), entry('2025-02-01', 'New')]);
-    assert.equal((app.get('overview-recent-cards').innerHTML.match(/class="overview-recent-card"/g) || []).length, 2);
-    assert.match(app.get('overview-recent-cards').innerHTML, /Top 3 artist share gains/);
-    assert.match(app.get('overview-recent-cards').innerHTML, /Top 3 artist share losses/);
-    assert.equal(app.get('overview-ranking-mode').value, 'accumulated');
-    assert.equal(app.get('overview-ranking-rows').innerHTML, '');
+    const cards = app.get('overview-recent-cards').innerHTML;
+    assert.match(cards, /Top 3 artist share gains/);
+    assert.match(cards, /Top 3 artist share losses/);
+    assert.doesNotMatch(cards, /Your obsession|Leader change/);
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    assert.doesNotMatch(html, /Top 10 snapshot table|overview-ranking-mode|overview-ranking-rows/);
     app.get('overview-ranking-changes').open = true;
     app.get('overview-ranking-changes').fire('toggle');
-    assert.match(app.get('overview-ranking-highlights').innerHTML, /All-time ranking movement/);
-    assert.match(app.get('overview-ranking-highlights').innerHTML, /This month vs previous month/);
-    assert.match(app.get('overview-ranking-caption').textContent, /Accumulated/);
+    const highlights = () => app.get('overview-ranking-highlights').innerHTML;
+    for (const period of ['week', 'month', 'year']) assert.match(highlights(), new RegExp(`This ${period} vs previous ${period}`));
+    assert.match(highlights(), /All-time ranking movement/);
+    assert.equal((highlights().match(/class="overview-movement-scope"/g) || []).length, 4);
+    assert.match(highlights(), /Period starting 27\/01\/2025, as of 01\/02\/2025/);
+    assert.match(highlights(), /Period starting 01\/02\/2025, as of 01\/02\/2025/);
+    assert.match(highlights(), /Period starting 01\/01\/2025, as of 01\/02\/2025/);
     for (const period of ['week', 'month', 'year']) {
         app.change('overview-recent-period', period);
         assert.match(app.get('overview-recent-note').textContent, new RegExp(`Current ${period}`));
+        assert.match(app.get('overview-ranking-note').textContent, new RegExp(`selected ${period}`));
+        assert.equal((highlights().match(/class="overview-movement-scope"/g) || []).length, 4);
     }
-    app.change('overview-ranking-mode', 'period');
     app.change('overview-ranking-entity', 'trackName');
     app.change('overview-ranking-metric', 'points');
-    app.change('overview-ranking-year', '2025');
+    app.change('overview-ranking-year', '2024');
     assert.match(app.get('overview-ranking-note').textContent, /cross year boundaries/);
-    assert.match(app.get('overview-ranking-rows').innerHTML, /data-detail-type="track"/);
+    assert.match(highlights(), /as of 01\/12\/2024/);
+    assert.match(highlights(), /Accumulated through 01\/02\/2025/);
     app.render();
-    assert.equal(app.get('overview-ranking-mode').value, 'period');
     assert.equal(app.get('overview-ranking-metric').value, 'points');
-    assert.equal(app.get('overview-ranking-year').value, '2025');
+    assert.equal(app.get('overview-ranking-year').value, '2024');
     app.state.filtered = [entry('2025-02-01', 'Song', 2, { albumName: '' })];
     app.render();
     app.change('overview-ranking-entity', 'albumName');
-    assert.match(app.get('overview-ranking-rows').innerHTML, /No ranked items in this snapshot/);
+    assert.match(highlights(), /No previous ranking data to compare/);
     app.state.filtered = [];
     app.render();
     assert.equal(app.get('overview-recent').hidden, true);

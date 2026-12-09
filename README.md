@@ -306,9 +306,9 @@ Read from upload settings and injected into store config:
 - Top tracks/artists/albums tables with sortable metrics and top-N controls; full titles wrap instead of being truncated, and comparison bars sit below titles
 - The same quick-facts cards, placed after the timeline and rankings
 - Latest-period insights use the latest filtered music timestamp, not today's date; ties and missing previous periods are explicit.
-- Visual **Top 3 artist share gains and losses** in the latest week/month/year, with green/red arrows and percentage-point changes. The current obsession and leader-change cards remain available.
-- Expandable **Ranking movers** show the top three rises and falls in both the selected calendar period and accumulated all-time rankings. Highlights require a top-25 rank before or after the change, so movements such as #300 to #110 are excluded. Former leaders disappearing from a period ranking are included as **Out**; new items without a previous rank stay in the optional Top 10 snapshot table rather than receiving an invented rank gain.
-- Song/artist/album and plays/minutes/points selectors apply to both visual ranking comparisons. Annual snapshot and table-comparison controls remain available; the all-time highlights always use the latest filtered snapshot.
+- Visual **Top 3 artist share gains and losses** in the latest week/month/year, with green/red arrows and percentage-point changes.
+- Expandable **Ranking movers** show the top three rises and falls for the week, month, year and accumulated all-time rankings. Highlights require a top-25 rank before or after the change, so movements such as #300 to #110 are excluded. Former leaders disappearing from a period ranking are included as **Out**; new items without a previous rank are not assigned an invented rank gain.
+- Song/artist/album and plays/minutes/points selectors apply to all four comparisons. The period snapshot year can be selected; all-time highlights always use the latest filtered snapshot.
 
 ### Data used
 
@@ -326,7 +326,7 @@ Current filtered history. KPIs and timeline plays/minutes include podcasts; rank
 
 Timeline points sum the song Top list scores awarded within each displayed period. They use the existing weekly scoring, without championship bonuses; boundary weeks may be partial, so totals across different granularities need not match. Timeline helpers retain minutes as their API default for existing callers, while Overview explicitly starts with plays. Metric, period, and top-N choices survive dashboard filter changes; a new import resets metrics to plays and the timeline period to weekly.
 
-Movement compares full-library ranks, not just membership of the displayed Top 10. Accumulated mode compares the current all-time/annual snapshot with the snapshot before the selected calendar period began. Period mode compares that period (through the latest timestamp) with the immediately preceding calendar period, even across a year boundary. Choosing a year sets that year's latest available snapshot; annual accumulation never includes earlier years. Equal values share competition ranks. `New` means absent from a nonempty previous ranking; `n/a` means no baseline. Missing calendar periods are not skipped, and incomplete periods are not normalized to the previous period's duration. Points are recomputed within each compared snapshot using Top list scoring.
+Movement compares full-library ranks. The week, month and year each compare the current period through the latest timestamp with the immediately preceding calendar period, even across a year boundary. Choosing a snapshot year sets that year's latest available timestamp for those three comparisons. All-time compares the latest accumulated ranking with the snapshot before the period selected in Latest listening snapshot began. Equal values share competition ranks. Missing calendar periods are not skipped, and incomplete periods are not normalized to the previous period's duration. Points are recomputed within each compared snapshot using Top list scoring.
 
 ### Insights delivered
 
