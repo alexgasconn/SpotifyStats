@@ -7019,6 +7019,10 @@ details.deepdive-section {
     margin: 0 auto;
 }
 
+.game-play-screen.daily-puzzle {
+    max-width: none;
+}
+
 .game-header {
     display: flex;
     flex-direction: column;

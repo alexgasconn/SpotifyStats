@@ -530,7 +530,7 @@ Selected year from full dataset.
 
 ### What user sees
 
-Eight game modes:
+Nine game modes:
 
 - Higher or Lower
 - Guess the Year
@@ -540,6 +540,7 @@ Eight game modes:
 - Musical Detective
 - Build Your Timeline
 - Song Puzzle
+- Artist Puzzle
 
 ### Data used
 
@@ -553,7 +554,8 @@ Eight game modes:
 - Guess the Artist asks who performed a track, excluding titles associated with more than one artist in the history
 - Musical Detective uses first and last listen years, peak years, exact all-time and current-month artist ranks by plays, active years, plays, minutes, skip rate and average minutes per play. Monthly ranks use the local calendar month through today and share ranks for tied play counts; artists without plays this month are unranked. Skips follow the analysis settings, and averages use unrounded listening time. Early rounds also show distinct songs and plays per peak year; playlist contents are not available in streaming exports.
 - Build Your Timeline places songs on a horizontally scrollable timeline by first-listen date or unique most-played year. Select a position between songs; tied dates can be placed in either order, and tracks tied across peak years are excluded from the year mode.
-- Song Puzzle randomly selects a track from the library's top 200 songs for each game, avoiding an immediate repeat when possible. In six attempts, compare artist, album, plays, rounded minutes, skip rate, average minutes per play, first-listen year and peak year with the target. Suggestions exclude earlier guesses and songs inconsistent with artist or album clues only; the other clues must be checked manually. Artist and album comparisons are green for a match and red for a difference; albums match by name and credited artist, including any observed album for a track. Missing album data is marked unavailable. Skips follow the analysis settings; averages use unrounded listening time. Comparisons use the displayed precision. Matching any tied peak year counts; arrows indicate whether the target is higher or lower. New puzzles can be started without a limit.
+- Song Puzzle randomly selects a track from the library's top 200 songs for each game, avoiding an immediate repeat when possible. In six attempts, compare artist, album, plays, rounded minutes, skip rate, average minutes per play, first-listen year and peak year with the target. Search covers the full song library; suggestions exclude earlier guesses and filter only by plays clues. Artist and album comparisons are green for a match and red for a difference; albums match by name and credited artist, including any observed album for a track. Missing album data is marked unavailable. Skips follow the analysis settings; averages use unrounded listening time. Comparisons use the displayed precision. Matching any tied peak year counts; arrows indicate whether the target is higher or lower.
+- Artist Puzzle selects from the top 200 artists by plays and searches all artists. It compares plays, unique songs, observed unique albums, active years, all-time rank and first and last listen years. Album counts are unavailable when no album names are recorded. Collaborations are credited to each recognized artist. Both puzzles can be restarted without a limit, and filter suggestions only by plays.
 - ambiguous chains are excluded; games stop with a clear message if there are not enough usable questions
 - tracks score, streak, accuracy, best streak
 

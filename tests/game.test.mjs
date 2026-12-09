@@ -337,7 +337,7 @@ test('daily skip rate and average compare the same rounded values shown to playe
     assert.equal(c.avgMinPerPlay, 0);
     assert.equal(app.context.compareDailyGuess(c, a).skipRate, 'higher');
     assert.equal(app.context.compareDailyGuess(a, c).avgMinPerPlay, 'lower');
-    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [a], b), track => track.name), ['B', 'C']);
+    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [a], b), track => track.name), ['B']);
 });
 
 test('song puzzles choose a new random target without an immediate repeat when possible', () => {
@@ -380,7 +380,7 @@ test('song puzzle comparison clues show direction and ties', () => {
     assert.equal(app.context.compareDailyGuess({ ...guess, peakYears: [2022] }, target).peakYears, 'different');
 });
 
-test('song puzzle filters artist and album clues but not numerical clues', () => {
+test('puzzle candidates use only plays clues and include the full library', () => {
     const app = game([]);
     const target = { key: 'target', artist: 'A', albums: ['X', 'Deluxe'], plays: 10, minutes: 20, skipRate: 30, avgMinPerPlay: 2, firstYear: 2020, peakYears: [2021, 2023] };
     const guess = { key: 'guess', artist: 'B', albums: ['Y'], plays: 20, minutes: 10, skipRate: 40, avgMinPerPlay: 3, firstYear: 2018, peakYears: [2022] };
@@ -395,18 +395,18 @@ test('song puzzle filters artist and album clues but not numerical clues', () =>
     ].map(variant => ({ ...target, ...variant }));
     const decoy = { ...target, key: 'decoy', albums: ['Y'] };
     const tracks = [target, decoy, ...variants, guess];
-    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [guess], target), track => track.key), ['target', 'decoy', 'plays', 'minutes', 'skips', 'average', 'first', 'peak']);
+    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [guess], target), track => track.key), ['target', 'decoy', 'artist', 'minutes', 'skips', 'average', 'first', 'peak']);
 
     const second = { ...target, key: 'second', albums: ['Y'] };
-    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [guess, second], target), track => track.key), ['target', 'plays', 'minutes', 'skips', 'average', 'first', 'peak']);
+    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [guess, second], target), track => track.key), ['target', 'decoy', 'artist', 'minutes', 'skips', 'average', 'first', 'peak']);
     const sharedAlbum = { ...target, key: 'shared-album', albums: ['Deluxe'] };
     const albumGuess = { ...target, key: 'album-guess', albums: ['Deluxe'] };
-    assert.deepEqual(Array.from(app.context.getDailyCandidates([target, sharedAlbum, decoy], [albumGuess], target), track => track.key), ['target', 'shared-album']);
+    assert.deepEqual(Array.from(app.context.getDailyCandidates([target, sharedAlbum, decoy], [albumGuess], target), track => track.key), ['target', 'shared-album', 'decoy']);
     const pool = Array.from({ length: 205 }, (_, i) => ({ ...target, key: String(i) }));
-    assert.equal(app.context.getDailyCandidates(pool, [], target).length, 200);
+    assert.equal(app.context.getDailyCandidates(pool, [], target).length, 205);
 });
 
-test('song puzzle candidate filtering respects missing albums without filtering peak-year clues', () => {
+test('song puzzle candidate filtering ignores missing albums and peak-year clues', () => {
     const app = game([]);
     const target = { key: 'target', artist: 'A', albums: ['X'], plays: 10, minutes: 20, skipRate: 30, avgMinPerPlay: 2, firstYear: 2020, peakYears: [2021, 2023] };
     const guess = { ...target, key: 'guess', albums: [], peakYears: [2023] };
@@ -419,10 +419,10 @@ test('song puzzle candidate filtering respects missing albums without filtering 
     const unknownTarget = { ...target, albums: [] };
     const knownGuess = { ...guess, albums: ['X'] };
     const missingCandidates = app.context.getDailyCandidates([target, noAlbum], [knownGuess], unknownTarget);
-    assert.deepEqual(Array.from(missingCandidates, track => track.key), ['no-album']);
+    assert.deepEqual(Array.from(missingCandidates, track => track.key), ['target', 'no-album']);
 });
 
-test('song puzzle suggestions preserve numerical mismatches and search indices', () => {
+test('song puzzle suggestions filter plays and preserve search indices', () => {
     const app = game([]);
     const target = { key: 'target', name: 'Target', artist: 'Artist', albums: ['Album'], plays: 10, minutes: 20, skipRate: 30, avgMinPerPlay: 2, firstYear: 2020, peakYears: [2021] };
     const guess = { ...target, key: 'guess', name: 'Guess', plays: 20 };
@@ -433,13 +433,60 @@ test('song puzzle suggestions preserve numerical mismatches and search indices',
     app.container.querySelector = selector => selector === '.daily-candidate-count' ? count : suggestions;
     app.context.fixture = { target, guess, numericalMismatch, differentArtist };
     app.run("dailyTarget = fixture.target; dailyTracks = [fixture.guess, fixture.numericalMismatch, fixture.target, fixture.differentArtist]; dailyGuesses = [fixture.guess]; renderDailySuggestions('')");
-    assert.equal(count.textContent, '2 songs match the artist and album clues');
+    assert.equal(count.textContent, '2 songs match the plays clues');
     assert.match(suggestions.innerHTML, /data-index="2">Target/);
-    assert.match(suggestions.innerHTML, /data-index="1">Mismatch/);
-    assert.doesNotMatch(suggestions.innerHTML, /Other|Guess/);
+    assert.match(suggestions.innerHTML, /data-index="3">Other/);
+    assert.doesNotMatch(suggestions.innerHTML, /Mismatch|Guess/);
     app.run("renderDailySuggestions('missing')");
     assert.match(suggestions.innerHTML, /No songs match your search/);
-    assert.equal(count.textContent, '2 songs match the artist and album clues');
+    assert.equal(count.textContent, '2 songs match the plays clues');
+});
+
+test('puzzle search finds songs outside the top 200, ignoring accents and word order', () => {
+    const app = game([]);
+    const items = Array.from({ length: 205 }, (_, i) => ({ key: String(i), name: `Song ${i}`, artist: 'Artist' }));
+    items[204] = { key: '204', name: 'Canción Azul', artist: 'Beyoncé' };
+    const candidates = app.context.getDailyCandidates(items, [], items[0]);
+    assert.deepEqual(Array.from(app.context.searchPuzzleCandidates(candidates, 'beyonce cancion'), item => item.key), ['204']);
+});
+
+test('puzzle candidates satisfy all higher and lower plays clues', () => {
+    const app = game([]);
+    const items = [2, 5, 7, 10, 12].map(plays => ({ key: String(plays), plays }));
+    assert.deepEqual(Array.from(app.context.getDailyCandidates(items, [items[0], items[4]], items[2]), item => item.plays), [5, 7, 10]);
+    const tie = { key: 'tie', plays: 5 };
+    assert.deepEqual(Array.from(app.context.getDailyCandidates([...items, tie], [items[1]], tie), item => item.key), ['tie']);
+});
+
+test('artist puzzle counts observed albums and tracks for credited artists and renders comparisons', () => {
+    const rows = [
+        play('2019-01-01', 'One', 'A, B', 2, { artistNames: ['A', 'B'], albumName: 'First' }),
+        play('2020-01-01', 'One', 'A, B', 2, { artistNames: ['A', 'B'], albumName: 'First' }),
+        play('2021-01-01', 'Two', 'A', 2, { albumName: 'Second' }),
+        play('2021-01-01', 'Three', 'C', 2, { albumName: 'null' })
+    ];
+    const app = game(rows);
+    const artists = app.context.buildDetectiveArtists(rows);
+    const a = artists.find(artist => artist.name === 'A');
+    const b = artists.find(artist => artist.name === 'B');
+    const c = artists.find(artist => artist.name === 'C');
+    assert.equal(a.trackCount, 2);
+    assert.equal(a.albumCount, 2);
+    assert.equal(a.activeYears, 3);
+    assert.equal(b.trackCount, 1);
+    assert.equal(b.albumCount, 1);
+    assert.equal(c.albumCount, null);
+    const result = app.context.compareArtistPuzzleGuess(b, a);
+    assert.equal(result.trackCount, 'higher');
+    assert.equal(result.albumCount, 'higher');
+    assert.equal(result.rank, 'lower');
+    assert.equal(app.context.compareArtistPuzzleGuess(c, a).albumCount, 'unknown');
+    app.run("gameType = 'daily-artist'; dailyTracks = buildDetectiveArtists(window.spotifyData.full); dailyTarget = dailyTracks.find(a => a.name === 'A'); dailyGuesses = [dailyTarget]; renderDailyPuzzle()");
+    assert.match(app.container.innerHTML, /Artist Puzzle/);
+    assert.match(app.container.innerHTML, /Unique songs/);
+    assert.match(app.container.innerHTML, /Unique albums/);
+    assert.match(app.container.innerHTML, /All-time rank/);
+    assert.doesNotMatch(app.container.innerHTML, /Guess a song from your top 200/);
 });
 
 test('song puzzle shows success or reveals the answer after six guesses', () => {
