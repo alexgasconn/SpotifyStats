@@ -25,7 +25,6 @@ let timelineBasis = 'first';
 let dailyTracks = [];
 let dailyTarget = null;
 let dailyGuesses = [];
-let dailyDate = '';
 const DAILY_ATTEMPTS = 6;
 
 function shuffle(items) {
@@ -175,12 +174,12 @@ function localDay(date) {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function chooseDailyTrack(tracks, day) {
+function choosePuzzleTrack(tracks, previous) {
     const candidates = tracks.slice(0, 200);
     if (!candidates.length) return null;
-    let hash = 2166136261;
-    for (const char of day) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-    return candidates[(hash >>> 0) % candidates.length];
+    const alternatives = candidates.filter(track => track.key !== previous?.key);
+    const pool = alternatives.length ? alternatives : candidates;
+    return pool[Math.floor(Math.random() * pool.length)];
 }
 
 function compareDailyGuess(guess, target) {
@@ -206,7 +205,7 @@ function getDailyCandidates(tracks, guesses, target) {
     const used = new Set(guesses.map(guess => guess.key));
     return tracks.slice(0, 200).filter(candidate => !used.has(candidate.key) && feedback.every(({ guess, result }) => {
         const comparison = compareDailyGuess(guess, candidate);
-        return Object.keys(result).every(key => comparison[key] === result[key]);
+        return comparison.artist === result.artist && comparison.album === result.album;
     }));
 }
 
@@ -293,8 +292,8 @@ function showStartScreen() {
                 </div>
                 <div class="game-mode-card" role="button" tabindex="0" data-game="daily">
                     <div class="gm-icon">🧩</div>
-                    <h3>Daily Song Puzzle</h3>
-                    <p>Find today's song using your listening stats</p>
+                    <h3>Song Puzzle</h3>
+                    <p>Guess a song using your listening stats</p>
                 </div>
             </div>
 
@@ -375,10 +374,9 @@ function startGame() {
     }
     if (gameType === 'daily') {
         dailyTracks = buildTrackStats(window.spotifyData.full);
-        dailyDate = localDay(new Date());
-        dailyTarget = chooseDailyTrack(dailyTracks, dailyDate);
+        dailyTarget = choosePuzzleTrack(dailyTracks, dailyTarget);
         dailyGuesses = [];
-        if (!dailyTarget) { showEndScreen('Not enough track data for the daily puzzle.'); return; }
+        if (!dailyTarget) { showEndScreen('Not enough track data for the song puzzle.'); return; }
         renderDailyPuzzle();
         return;
     }
@@ -790,12 +788,12 @@ function renderDailyPuzzle() {
     }).join('');
     gameContainer.innerHTML = `
         <div class="game-play-screen daily-puzzle">
-            <div class="game-mode-label">🧩 Daily Song Puzzle · ${formatDate(dailyDate)}</div>
-            <h2 class="game-question">Find today's song</h2>
-            <p class="game-instructions">Guess a song from your top 200. Suggestions exclude songs that don't match the clues. Artist and album are green for a match or red for a difference; missing album data is unavailable. ↑ means the target is higher; ↓ means lower. Skips use your analysis settings, and a match in any peak year counts. Each local day picks one song; replay it as often as you like.</p>
+            <div class="game-mode-label">🧩 Song Puzzle</div>
+            <h2 class="game-question">Find the song</h2>
+            <p class="game-instructions">Guess a song from your top 200. Suggestions are filtered only by artist and album clues; use the other clues yourself. Artist and album are green for a match or red for a difference; missing album data is unavailable. ↑ means the target is higher; ↓ means lower. Skips use your analysis settings, and a match in any peak year counts. Start a new puzzle whenever you like.</p>
             <p class="game-instructions" role="status">${dailyGuesses.length}/${DAILY_ATTEMPTS} guesses${won ? ' · Correct!' : finished ? ` · Answer: ${esc(dailyTarget.name)} — ${esc(dailyTarget.artist)}` : ''}</p>
-            ${rows ? `<div class="daily-table-wrap" tabindex="0" role="region" aria-label="Daily puzzle guesses"><table class="daily-table"><thead><tr><th scope="col">Guess</th><th scope="col">Artist</th><th scope="col">Album</th><th scope="col">Plays</th><th scope="col">Minutes</th><th scope="col">Skip rate</th><th scope="col">Avg min/play</th><th scope="col">First year</th><th scope="col">Peak year</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
-            ${finished ? '<button type="button" class="game-button" id="daily-retry">Try again</button>' : `
+            ${rows ? `<div class="daily-table-wrap" tabindex="0" role="region" aria-label="Song puzzle guesses"><table class="daily-table"><thead><tr><th scope="col">Guess</th><th scope="col">Artist</th><th scope="col">Album</th><th scope="col">Plays</th><th scope="col">Minutes</th><th scope="col">Skip rate</th><th scope="col">Avg min/play</th><th scope="col">First year</th><th scope="col">Peak year</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+            ${finished ? '<button type="button" class="game-button" id="daily-retry">New puzzle</button>' : `
                 <label for="daily-search">Search for a song or artist</label>
                 <input id="daily-search" type="search" autocomplete="off" placeholder="Type a song or artist">
                 <p class="game-instructions daily-candidate-count" role="status"></p>
@@ -815,11 +813,11 @@ function renderDailySuggestions(query) {
     const suggestions = gameContainer.querySelector('.daily-suggestions');
     const text = query.trim().toLowerCase();
     const candidates = getDailyCandidates(dailyTracks, dailyGuesses, dailyTarget);
-    gameContainer.querySelector('.daily-candidate-count').textContent = `${candidates.length} possible ${candidates.length === 1 ? 'song' : 'songs'} remaining`;
+    gameContainer.querySelector('.daily-candidate-count').textContent = `${candidates.length} ${candidates.length === 1 ? 'song matches' : 'songs match'} the artist and album clues`;
     const matches = candidates.filter(track => `${track.name} ${track.artist}`.toLowerCase().includes(text)).slice(0, 10);
     suggestions.innerHTML = matches.length ? matches.map(track =>
         `<button type="button" class="chain-option-btn" data-index="${dailyTracks.indexOf(track)}">${esc(track.name)} <span>— ${esc(track.artist)}</span></button>`
-    ).join('') : '<p class="game-instructions">No matching possible songs.</p>';
+    ).join('') : '<p class="game-instructions">No songs match your search.</p>';
     suggestions.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
         dailyGuesses.push(dailyTracks[Number(btn.dataset.index)]);
         renderDailyPuzzle();
