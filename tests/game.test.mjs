@@ -281,6 +281,7 @@ test('daily skip rate and average compare the same rounded values shown to playe
     assert.equal(c.avgMinPerPlay, 0);
     assert.equal(app.context.compareDailyGuess(c, a).skipRate, 'higher');
     assert.equal(app.context.compareDailyGuess(a, c).avgMinPerPlay, 'lower');
+    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [a], b), track => track.name), ['B']);
 });
 
 test('daily target is stable within a day and comparison clues show direction and ties', () => {
@@ -309,6 +310,66 @@ test('daily target is stable within a day and comparison clues show direction an
     assert.equal(comparison.peakYears, 'match');
     assert.equal(app.context.compareDailyGuess({ ...guess, peakYears: [2020] }, target).peakYears, 'higher');
     assert.equal(app.context.compareDailyGuess({ ...guess, peakYears: [2022] }, target).peakYears, 'different');
+});
+
+test('daily candidates satisfy every clue from every guess and remain within the target pool', () => {
+    const app = game([]);
+    const target = { key: 'target', artist: 'A', albums: ['X', 'Deluxe'], plays: 10, minutes: 20, skipRate: 30, avgMinPerPlay: 2, firstYear: 2020, peakYears: [2021, 2023] };
+    const guess = { key: 'guess', artist: 'B', albums: ['Y'], plays: 20, minutes: 10, skipRate: 40, avgMinPerPlay: 3, firstYear: 2018, peakYears: [2022] };
+    const variants = [
+        { key: 'artist', artist: 'B' },
+        { key: 'plays', plays: 20 },
+        { key: 'minutes', minutes: 10 },
+        { key: 'skips', skipRate: 40 },
+        { key: 'average', avgMinPerPlay: 3 },
+        { key: 'first', firstYear: 2018 },
+        { key: 'peak', peakYears: [2022] }
+    ].map(variant => ({ ...target, ...variant }));
+    const decoy = { ...target, key: 'decoy', albums: ['Y'] };
+    const tracks = [target, decoy, ...variants, guess];
+    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [guess], target), track => track.key), ['target', 'decoy']);
+
+    const second = { ...target, key: 'second', albums: ['Y'] };
+    assert.deepEqual(Array.from(app.context.getDailyCandidates(tracks, [guess, second], target), track => track.key), ['target']);
+    const sharedAlbum = { ...target, key: 'shared-album', albums: ['Deluxe'] };
+    const albumGuess = { ...target, key: 'album-guess', albums: ['Deluxe'] };
+    assert.deepEqual(Array.from(app.context.getDailyCandidates([target, sharedAlbum, decoy], [albumGuess], target), track => track.key), ['target', 'shared-album']);
+    const pool = Array.from({ length: 205 }, (_, i) => ({ ...target, key: String(i) }));
+    assert.equal(app.context.getDailyCandidates(pool, [], target).length, 200);
+});
+
+test('daily candidate filtering respects missing albums and tied peak-year clues', () => {
+    const app = game([]);
+    const target = { key: 'target', artist: 'A', albums: ['X'], plays: 10, minutes: 20, skipRate: 30, avgMinPerPlay: 2, firstYear: 2020, peakYears: [2021, 2023] };
+    const guess = { ...target, key: 'guess', albums: [], peakYears: [2023] };
+    const otherAlbum = { ...target, key: 'other', albums: ['Other'], peakYears: [2021, 2023] };
+    const noAlbum = { ...target, key: 'no-album', albums: [], peakYears: [2023] };
+    const wrongYear = { ...target, key: 'wrong-year', peakYears: [2024] };
+    const candidates = app.context.getDailyCandidates([target, otherAlbum, noAlbum, wrongYear], [guess], target);
+    assert.deepEqual(Array.from(candidates, track => track.key), ['target', 'other', 'no-album']);
+
+    const unknownTarget = { ...target, albums: [] };
+    const knownGuess = { ...guess, albums: ['X'] };
+    const missingCandidates = app.context.getDailyCandidates([target, noAlbum], [knownGuess], unknownTarget);
+    assert.deepEqual(Array.from(missingCandidates, track => track.key), ['no-album']);
+});
+
+test('daily suggestions display only possible songs and preserve search indices', () => {
+    const app = game([]);
+    const target = { key: 'target', name: 'Target', artist: 'Artist', albums: ['Album'], plays: 10, minutes: 20, skipRate: 30, avgMinPerPlay: 2, firstYear: 2020, peakYears: [2021] };
+    const guess = { ...target, key: 'guess', name: 'Guess', plays: 20 };
+    const impossible = { ...target, key: 'impossible', name: 'Impossible', plays: 30 };
+    const suggestions = { innerHTML: '', querySelectorAll: () => [] };
+    const count = { textContent: '' };
+    app.container.querySelector = selector => selector === '.daily-candidate-count' ? count : suggestions;
+    app.context.fixture = { target, guess, impossible };
+    app.run("dailyTarget = fixture.target; dailyTracks = [fixture.guess, fixture.impossible, fixture.target]; dailyGuesses = [fixture.guess]; renderDailySuggestions('')");
+    assert.equal(count.textContent, '1 possible song remaining');
+    assert.match(suggestions.innerHTML, /data-index="2">Target/);
+    assert.doesNotMatch(suggestions.innerHTML, /Impossible|Guess/);
+    app.run("renderDailySuggestions('missing')");
+    assert.match(suggestions.innerHTML, /No matching possible songs/);
+    assert.equal(count.textContent, '1 possible song remaining');
 });
 
 test('daily puzzle shows success or reveals the answer after six guesses', () => {
