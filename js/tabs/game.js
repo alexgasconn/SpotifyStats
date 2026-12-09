@@ -26,6 +26,7 @@ let dailyTracks = [];
 let dailyTarget = null;
 let dailyGuesses = [];
 const DAILY_ATTEMPTS = 6;
+const DETECTIVE_TOP_ARTISTS = 50;
 
 function shuffle(items) {
     const result = [...items];
@@ -112,12 +113,13 @@ function buildTrackStats(data) {
 
 function buildDetectiveArtists(data, referenceDate = new Date()) {
     const artists = new Map();
+    const annualMinutes = new Map();
     const today = localDay(referenceDate);
     const monthStart = `${today.slice(0, 7)}-01`;
     data.forEach(row => {
         if (row.isPodcast || !row.trackName || !Number.isInteger(row.year)) return;
         store.getArtistNames(row).forEach(name => {
-            if (!artists.has(name)) artists.set(name, { key: name, name, firstYear: row.year, lastYear: row.year, plays: 0, minutes: 0, skips: 0, monthPlays: 0, monthRank: null, tracks: new Set(), albums: new Set(), years: new Map() });
+            if (!artists.has(name)) artists.set(name, { key: name, name, firstYear: row.year, lastYear: row.year, plays: 0, minutes: 0, skips: 0, monthPlays: 0, monthRank: null, tracks: new Set(), albums: new Set(), days: new Set(), years: new Map(), minutesByYear: new Map(), predecessors: new Map() });
             const artist = artists.get(name);
             artist.firstYear = Math.min(artist.firstYear, row.year);
             artist.lastYear = Math.max(artist.lastYear, row.year);
@@ -128,10 +130,40 @@ function buildDetectiveArtists(data, referenceDate = new Date()) {
             artist.tracks.add(JSON.stringify([row.trackName, row.artistName || '']));
             const album = String(row.albumName || '').trim();
             if (album && album.toLowerCase() !== 'null') artist.albums.add(album);
+            if (row.date) artist.days.add(row.date);
             artist.years.set(row.year, (artist.years.get(row.year) || 0) + 1);
+            artist.minutesByYear.set(row.year, (artist.minutesByYear.get(row.year) || 0) + row.durationMin);
         });
     });
+    artists.forEach(artist => artist.minutesByYear.forEach((minutes, year) => {
+        if (!annualMinutes.has(year)) annualMinutes.set(year, []);
+        annualMinutes.get(year).push({ artist, minutes });
+    }));
+    annualMinutes.forEach((entries, year) => {
+        entries.sort((a, b) => b.minutes - a.minutes || a.artist.name.localeCompare(b.artist.name));
+        let rank = 0;
+        entries.forEach((entry, index) => {
+            if (index === 0 || entry.minutes !== entries[index - 1].minutes) rank = index + 1;
+            if (!entry.artist.minuteRanks) entry.artist.minuteRanks = new Map();
+            entry.artist.minuteRanks.set(year, rank);
+        });
+    });
+    const chronological = data.filter(row => typeof row.ts?.getTime === 'function' && Number.isFinite(row.ts.getTime()))
+        .slice().sort((a, b) => a.ts - b.ts);
+    for (let i = 1; i < chronological.length; i++) {
+        const previous = chronological[i - 1], current = chronological[i];
+        const gap = current.ts - previous.ts;
+        if (gap <= 0 || gap > 30 * 60 * 1000 || previous.isPodcast || current.isPodcast
+            || !previous.trackName || !current.trackName || !Number.isInteger(current.year)) continue;
+        const from = store.getArtistNames(previous), to = store.getArtistNames(current);
+        if (from.some(name => to.includes(name))) continue;
+        to.forEach(name => {
+            const artist = artists.get(name);
+            from.forEach(predecessor => artist.predecessors.set(predecessor, (artist.predecessors.get(predecessor) || 0) + 1));
+        });
+    }
     const ranked = [...artists.values()].sort((a, b) => b.plays - a.plays || a.name.localeCompare(b.name));
+    const familiarArtists = new Set(ranked.slice(0, DETECTIVE_TOP_ARTISTS).map(artist => artist.name));
     const monthly = ranked.filter(artist => artist.monthPlays > 0).sort((a, b) => b.monthPlays - a.monthPlays || a.name.localeCompare(b.name));
     let monthRank = 0;
     monthly.forEach((artist, index) => {
@@ -144,6 +176,7 @@ function buildDetectiveArtists(data, referenceDate = new Date()) {
         if (index === 0 || artist.plays !== ranked[index - 1].plays) rank = index + 1;
         return {
             ...artist,
+            familiarArtists,
             rank,
             trackCount: artist.tracks.size,
             albumCount: artist.albums.size || null,
@@ -160,15 +193,26 @@ function detectiveClues(artist) {
     const clues = [
         `First listened in ${artist.firstYear}`,
         `Most plays in ${artist.peakYears.join(' / ')}${artist.peakYears.length > 1 ? ' (tied)' : ''}`,
-        `#${artist.rank} all-time artist by plays`,
-        artist.monthRank === null ? 'No recorded plays this month' : `#${artist.monthRank} this month by plays (${artist.monthPlays} ${artist.monthPlays === 1 ? 'play' : 'plays'})`,
         `Last listened in ${artist.lastYear}`,
         `Listened in ${artist.years.size} distinct ${artist.years.size === 1 ? 'year' : 'years'}`,
         `${artist.plays} total plays`,
+        `Listened on ${artist.days.size} distinct ${artist.days.size === 1 ? 'day' : 'days'}`,
         `${Math.round(artist.minutes)} minutes listened`,
         `${(artist.skips / artist.plays * 100).toFixed(1)}% skip rate`,
         `${(artist.minutes / artist.plays).toFixed(2)} average minutes per play`
     ];
+    if (artist.rank <= DETECTIVE_TOP_ARTISTS) clues.push(`#${artist.rank} all-time artist by plays`);
+    const annualRank = artist.minuteRanks.get(artist.lastYear);
+    if (annualRank <= DETECTIVE_TOP_ARTISTS) clues.push(`#${annualRank} in ${artist.lastYear} by listening minutes`);
+    if (artist.monthRank === null) clues.push('No recorded plays this month');
+    else if (artist.monthRank <= DETECTIVE_TOP_ARTISTS) clues.push(`#${artist.monthRank} this month by plays (${artist.monthPlays} ${artist.monthPlays === 1 ? 'play' : 'plays'})`);
+    if (artist.albumCount !== null) clues.push(`${artist.albumCount} distinct ${artist.albumCount === 1 ? 'album' : 'albums'} with recorded names`);
+    const maxTransitions = [...artist.predecessors.values()].reduce((max, count) => Math.max(max, count), 0);
+    if (maxTransitions >= 2) {
+        const names = [...artist.predecessors].filter(([name, count]) => count === maxTransitions && artist.familiarArtists.has(name))
+            .map(([name]) => name).sort((a, b) => a.localeCompare(b));
+        if (names.length) clues.push(`Among the most frequent preceding different artists: ${names.join(' / ')} (${maxTransitions} immediate transitions each, within 30 minutes)`);
+    }
     if (rounds <= totalRounds / 2) {
         clues.push(`${artist.trackCount} distinct songs in your listening history`);
         clues.push(`${artist.peakCount} plays in each peak year`);
@@ -219,12 +263,20 @@ function compareArtistPuzzleGuess(guess, target) {
     };
 }
 
-function getDailyCandidates(tracks, guesses, target) {
+function getDailyCandidates(tracks, guesses, target, artistMode = false) {
     const direction = (value, targetValue) => Math.sign(targetValue - value);
-    const feedback = guesses.map(guess => ({ guess, result: direction(guess.plays, target.plays) }));
+    const feedback = guesses.map(guess => ({
+        guess,
+        result: artistMode ? direction(guess.plays, target.plays) : compareDailyGuess(guess, target)
+    }));
     const used = new Set(guesses.map(guess => guess.key));
-    return tracks.filter(candidate => !used.has(candidate.key) && feedback.every(({ guess, result }) =>
-        direction(guess.plays, candidate.plays) === result));
+    return tracks.filter(candidate => !used.has(candidate.key) && feedback.every(({ guess, result }) => {
+        if (artistMode) return direction(guess.plays, candidate.plays) === result;
+        const comparison = compareDailyGuess(guess, candidate);
+        return comparison.plays === result.plays && comparison.minutes === result.minutes
+            && comparison.artist === result.artist
+            && (result.album === 'unknown' || comparison.album === result.album);
+    }));
 }
 
 function searchPuzzleCandidates(candidates, query) {
@@ -396,7 +448,7 @@ function startGame() {
         artistChoices = bank.artists;
     }
     if (gameType === 'detective') {
-        detectiveArtists = buildDetectiveArtists(window.spotifyData.full);
+        detectiveArtists = buildDetectiveArtists(window.spotifyData.full).slice(0, DETECTIVE_TOP_ARTISTS);
         detectiveQuestions = [...detectiveArtists];
     }
     if (gameType === 'timeline-order') {
@@ -851,8 +903,8 @@ function renderDailyPuzzle() {
 function renderDailySuggestions(query) {
     const suggestions = gameContainer.querySelector('.daily-suggestions');
     const artistMode = gameType === 'daily-artist';
-    const candidates = getDailyCandidates(dailyTracks, dailyGuesses, dailyTarget);
-    gameContainer.querySelector('.daily-candidate-count').textContent = `${candidates.length} ${artistMode ? (candidates.length === 1 ? 'artist matches' : 'artists match') : (candidates.length === 1 ? 'song matches' : 'songs match')} the plays clues`;
+    const candidates = getDailyCandidates(dailyTracks, dailyGuesses, dailyTarget, artistMode);
+    gameContainer.querySelector('.daily-candidate-count').textContent = `${candidates.length} ${artistMode ? (candidates.length === 1 ? 'artist matches' : 'artists match') : (candidates.length === 1 ? 'song matches' : 'songs match')} the ${artistMode ? 'plays' : 'plays, minutes, artist and album'} clues`;
     const matches = searchPuzzleCandidates(candidates, query);
     suggestions.innerHTML = matches.length ? matches.map(track =>
         `<button type="button" class="chain-option-btn" data-index="${dailyTracks.indexOf(track)}">${esc(track.name)}${artistMode ? '' : ` <span>— ${esc(track.artist)}</span>`}</button>`
