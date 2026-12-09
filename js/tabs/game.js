@@ -111,22 +111,32 @@ function buildTrackStats(data) {
     }).sort((a, b) => b.plays - a.plays || a.key.localeCompare(b.key));
 }
 
-function buildDetectiveArtists(data) {
+function buildDetectiveArtists(data, referenceDate = new Date()) {
     const artists = new Map();
+    const today = localDay(referenceDate);
+    const monthStart = `${today.slice(0, 7)}-01`;
     data.forEach(row => {
         if (row.isPodcast || !row.trackName || !Number.isInteger(row.year)) return;
         store.getArtistNames(row).forEach(name => {
-            if (!artists.has(name)) artists.set(name, { name, firstYear: row.year, lastYear: row.year, plays: 0, minutes: 0, tracks: new Set(), years: new Map() });
+            if (!artists.has(name)) artists.set(name, { name, firstYear: row.year, lastYear: row.year, plays: 0, minutes: 0, skips: 0, monthPlays: 0, monthRank: null, tracks: new Set(), years: new Map() });
             const artist = artists.get(name);
             artist.firstYear = Math.min(artist.firstYear, row.year);
             artist.lastYear = Math.max(artist.lastYear, row.year);
             artist.plays++;
             artist.minutes += row.durationMin;
+            if (row.skipped) artist.skips++;
+            if (row.date >= monthStart && row.date <= today) artist.monthPlays++;
             artist.tracks.add(JSON.stringify([row.trackName, row.artistName || '']));
             artist.years.set(row.year, (artist.years.get(row.year) || 0) + 1);
         });
     });
     const ranked = [...artists.values()].sort((a, b) => b.plays - a.plays || a.name.localeCompare(b.name));
+    const monthly = ranked.filter(artist => artist.monthPlays > 0).sort((a, b) => b.monthPlays - a.monthPlays || a.name.localeCompare(b.name));
+    let monthRank = 0;
+    monthly.forEach((artist, index) => {
+        if (index === 0 || artist.monthPlays !== monthly[index - 1].monthPlays) monthRank = index + 1;
+        artist.monthRank = monthRank;
+    });
     let rank = 0;
     return ranked.map((artist, index) => {
         const peakCount = Math.max(...artist.years.values());
@@ -142,15 +152,17 @@ function buildDetectiveArtists(data) {
 }
 
 function detectiveClues(artist) {
-    const rank = artist.rank <= 10 ? 'Top 10 artist by plays' : artist.rank <= 50 ? 'Top 50 artist by plays' : 'Outside your top 50 artists by plays';
     const clues = [
         `First listened in ${artist.firstYear}`,
         `Most plays in ${artist.peakYears.join(' / ')}${artist.peakYears.length > 1 ? ' (tied)' : ''}`,
-        rank,
+        `#${artist.rank} all-time artist by plays`,
+        artist.monthRank === null ? 'No recorded plays this month' : `#${artist.monthRank} this month by plays (${artist.monthPlays} ${artist.monthPlays === 1 ? 'play' : 'plays'})`,
         `Last listened in ${artist.lastYear}`,
         `Listened in ${artist.years.size} distinct ${artist.years.size === 1 ? 'year' : 'years'}`,
         `${artist.plays} total plays`,
-        `${Math.round(artist.minutes)} minutes listened`
+        `${Math.round(artist.minutes)} minutes listened`,
+        `${(artist.skips / artist.plays * 100).toFixed(1)}% skip rate`,
+        `${(artist.minutes / artist.plays).toFixed(2)} average minutes per play`
     ];
     if (rounds <= totalRounds / 2) {
         clues.push(`${artist.trackCount} distinct songs in your listening history`);

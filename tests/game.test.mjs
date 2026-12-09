@@ -212,7 +212,7 @@ test('detective clues use real history, handle collaborations and tied peak year
         play('2022-01-01', 'Other', 'C')
     ];
     const app = game(rows);
-    const artists = app.context.buildDetectiveArtists(rows);
+    const artists = app.context.buildDetectiveArtists(rows, new Date('2024-02-20T12:00:00'));
     const a = artists.find(artist => artist.name === 'A');
     const c = artists.find(artist => artist.name === 'C');
     assert.equal(a.firstYear, 2019);
@@ -226,19 +226,64 @@ test('detective clues use real history, handle collaborations and tied peak year
     assert.deepEqual(Array.from(c.peakYears), [2021, 2022]);
     app.run('rounds = 1; totalRounds = 10');
     const early = Array.from(app.context.detectiveClues(a));
-    assert.equal(early.length, 9);
+    assert.equal(early.length, 12);
+    assert.ok(early.includes('#1 all-time artist by plays'));
+    assert.ok(early.includes('No recorded plays this month'));
     assert.ok(early.includes('Last listened in 2020'));
     assert.ok(early.includes('Listened in 2 distinct years'));
     assert.ok(early.includes('3 total plays'));
     assert.ok(early.includes('6 minutes listened'));
+    assert.ok(early.includes('0.0% skip rate'));
+    assert.ok(early.includes('2.00 average minutes per play'));
     assert.ok(early.includes('2 plays in each peak year'));
     app.run('rounds = 10');
-    assert.equal(app.context.detectiveClues(a).length, 7);
+    assert.equal(app.context.detectiveClues(a).length, 10);
     assert.ok(!app.context.detectiveClues(a).includes('2 plays in each peak year'));
     assert.match(app.context.detectiveClues(c).join(' '), /2021 \/ 2022 \(tied\)/);
     app.run("gameType = 'detective'; startGame()");
     assert.match(app.container.innerHTML, /Which artist matches these listening clues/);
     assert.match(app.container.innerHTML, /data-answer=/);
+});
+
+test('detective uses exact ranks, local month-to-date plays and unrounded averages', () => {
+    const rows = [
+        play('2024-02-02', 'Collaboration', 'A, B', 1.04, { artistNames: ['A', 'B'], skipped: true }),
+        play('2024-02-08', 'Solo', 'A', 2.02),
+        play('2024-02-01', 'Other', 'C'),
+        play('2024-02-19', 'Other', 'C'),
+        play('2023-02-10', 'Other', 'C'),
+        play('2024-01-31', 'Old', 'D'),
+        play('2024-02-21', 'Future', 'E')
+    ];
+    const app = game(rows);
+    const artists = app.context.buildDetectiveArtists(rows, new Date('2024-02-20T12:00:00'));
+    const a = artists.find(artist => artist.name === 'A');
+    const b = artists.find(artist => artist.name === 'B');
+    const c = artists.find(artist => artist.name === 'C');
+    const d = artists.find(artist => artist.name === 'D');
+    const e = artists.find(artist => artist.name === 'E');
+    assert.equal(a.rank, 2);
+    assert.equal(a.monthPlays, 2);
+    assert.equal(a.monthRank, 1);
+    assert.equal(c.monthRank, 1);
+    assert.equal(b.monthRank, 3);
+    assert.equal(d.monthRank, null);
+    assert.equal(e.monthRank, null);
+    const clues = Array.from(app.context.detectiveClues(a));
+    assert.ok(clues.includes('#2 all-time artist by plays'));
+    assert.ok(clues.includes('#1 this month by plays (2 plays)'));
+    assert.ok(clues.includes('50.0% skip rate'));
+    assert.ok(clues.includes('1.53 average minutes per play'));
+
+    const many = Array.from({ length: 51 }, (_, index) => {
+        const row = play('2024-02-01', 'Song', `Artist ${index}`);
+        return index < 50 ? [row, row] : [row];
+    }).flat();
+    const last = app.context.buildDetectiveArtists(many, new Date('2024-02-20T12:00:00'))
+        .find(artist => artist.name === 'Artist 50');
+    assert.equal(last.rank, 51);
+    assert.ok(app.context.detectiveClues(last).includes('#51 all-time artist by plays'));
+    assert.ok(app.context.detectiveClues(last).includes('#51 this month by plays (1 play)'));
 });
 
 test('detective excludes alternatives that match every displayed clue', () => {
