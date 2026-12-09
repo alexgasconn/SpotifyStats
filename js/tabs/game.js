@@ -15,6 +15,8 @@ let gameType = 'higher-lower';
 let totalRounds = 10;
 let chainQuestions = [];
 let chainTracks = [];
+let artistQuestions = [];
+let artistChoices = [];
 
 function shuffle(items) {
     const result = [...items];
@@ -23,6 +25,49 @@ function shuffle(items) {
         [result[i], result[j]] = [result[j], result[i]];
     }
     return result;
+}
+
+function pickByDifficulty(items) {
+    if (!items.length) return null;
+    const level = Math.min(2, Math.floor((rounds - 1) * 3 / totalRounds));
+    const start = Math.floor(level * items.length / 3);
+    const end = Math.max(start + 1, Math.floor((level + 1) * items.length / 3));
+    return items[start + Math.floor(Math.random() * (end - start))];
+}
+
+function pickComparisonPair(items, valueOf, distance) {
+    const pairs = [];
+    for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length; j++) {
+            const first = valueOf(items[i]), second = valueOf(items[j]);
+            if (first === second) continue;
+            pairs.push({ items: [items[i], items[j]], gap: distance(first, second) });
+        }
+    }
+    pairs.sort((a, b) => b.gap - a.gap);
+    return pickByDifficulty(pairs)?.items || null;
+}
+
+function buildArtistQuestions(data) {
+    const tracks = new Map();
+    const artists = new Set();
+    data.forEach(row => {
+        const title = String(row.trackName || '').trim();
+        const artist = String(row.artistName || '').trim();
+        if (row.isPodcast || !title || !artist) return;
+        artists.add(artist);
+        const key = title.toLowerCase();
+        if (!tracks.has(key)) tracks.set(key, { title, artists: new Set(), plays: 0 });
+        const track = tracks.get(key);
+        track.artists.add(artist);
+        track.plays++;
+    });
+    const artistNames = [...artists];
+    const questions = artistNames.length < 2 ? [] : [...tracks.values()]
+        .filter(track => track.artists.size === 1)
+        .map(track => ({ title: track.title, answer: [...track.artists][0], plays: track.plays }))
+        .sort((a, b) => b.plays - a.plays);
+    return { questions, artists: artistNames };
 }
 
 function buildChainQuestions(data) {
@@ -91,6 +136,11 @@ function showStartScreen() {
                     <h3>First Listen Order</h3>
                     <p>Which track did you discover first?</p>
                 </div>
+                <div class="game-mode-card" data-game="guess-artist">
+                    <div class="gm-icon">🎤</div>
+                    <h3>Guess the Artist</h3>
+                    <p>Who performed this track from your history?</p>
+                </div>
             </div>
 
             <div class="game-settings">
@@ -140,6 +190,11 @@ function startGame() {
         chainQuestions = bank.questions;
         chainTracks = bank.tracks;
     }
+    if (gameType === 'guess-artist') {
+        const bank = buildArtistQuestions(window.spotifyData.full);
+        artistQuestions = bank.questions;
+        artistChoices = bank.artists;
+    }
     nextRound();
 }
 
@@ -152,6 +207,7 @@ function nextRound() {
         case 'guess-year': renderGuessYear(); break;
         case 'chain-game': renderChainGame(); break;
         case 'timeline': renderTimeline(); break;
+        case 'guess-artist': renderGuessArtist(); break;
         default: renderHigherLower();
     }
 }
@@ -164,11 +220,10 @@ function renderHigherLower() {
     const topItems = store.calculateTopItems(window.spotifyData.full, key, 'minutes', 200);
     if (topItems.length < 2) { rounds--; showEndScreen('Not enough listening data to compare.'); return; }
 
-    const eligible = topItems.filter(item => topItems.some(other => other.minutes !== item.minutes));
-    if (!eligible.length) { rounds--; showEndScreen('Not enough distinct listening totals to compare.'); return; }
-    const first = eligible[Math.floor(Math.random() * eligible.length)];
-    const closest = topItems.filter(item => item.minutes !== first.minutes).sort((a, b) => Math.abs(a.minutes - first.minutes) - Math.abs(b.minutes - first.minutes)).slice(0, 5);
-    const [o1, o2] = shuffle([first, closest[Math.floor(Math.random() * closest.length)]]);
+    const pair = pickComparisonPair(topItems, item => item.minutes,
+        (a, b) => Math.abs(a - b) / Math.max(a, b));
+    if (!pair) { rounds--; showEndScreen('Not enough distinct listening totals to compare.'); return; }
+    const [o1, o2] = shuffle(pair);
     currentChallenge = { options: [o1, o2], correctIndex: o1.minutes > o2.minutes ? 0 : 1 };
 
     gameContainer.innerHTML = `
@@ -246,13 +301,16 @@ function renderGuessYear() {
     const eligible = topItems.map(item => ({ item, years: [...(counts.get(itemKey(item.name, item.artistName)) || new Map())].sort((a, b) => b[1] - a[1]) }))
         .filter(candidate => candidate.years.length >= 2 && candidate.years[0][1] > candidate.years[1][1]);
     if (!eligible.length) { rounds--; showEndScreen('Not enough artists or tracks with a unique top year.'); return; }
-    const { item, years } = eligible[Math.floor(Math.random() * Math.min(eligible.length, 80))];
+    eligible.sort((a, b) => (b.years[0][1] - b.years[1][1]) / b.years[0][1]
+        - (a.years[0][1] - a.years[1][1]) / a.years[0][1]);
+    const { item, years } = pickByDifficulty(eligible);
     const correctYear = years[0][0];
     const allYears = [...new Set(data.map(d => d.year))].sort();
 
     const observed = years.slice(1).map(([year]) => year);
     const otherYears = allYears.filter(year => year !== correctYear && !observed.includes(year)).sort((a, b) => Math.abs(a - correctYear) - Math.abs(b - correctYear));
-    const options = shuffle([correctYear, ...[...observed, ...otherYears].slice(0, 3)]);
+    const distractors = rounds <= totalRounds / 3 ? [...otherYears, ...observed] : [...observed, ...otherYears];
+    const options = shuffle([correctYear, ...distractors.slice(0, 3)]);
 
     currentChallenge = { correctYear: String(correctYear), item };
 
@@ -305,10 +363,12 @@ function renderChainGame() {
     const add = track => {
         if (!used.has(track.key) && alternatives.length < 3) { alternatives.push(track); used.add(track.key); }
     };
-    chain.alternatives.forEach(add);
     const similar = shuffle(chainTracks.filter(track => track.artist && (track.artist === chain.answer.artist || track.artist === chain.from.artist)));
     const others = shuffle(chainTracks.filter(track => !track.artist || (track.artist !== chain.answer.artist && track.artist !== chain.from.artist)));
-    [...similar, ...others].forEach(add);
+    const alternativesByDifficulty = rounds <= totalRounds / 3
+        ? [...others, ...similar, ...chain.alternatives]
+        : [...chain.alternatives, ...similar, ...others];
+    alternativesByDifficulty.forEach(add);
     const options = shuffle([chain.answer, ...alternatives]);
     currentChallenge = { correctAnswer: chain.answer.key, chain };
 
@@ -332,7 +392,7 @@ function renderChainGame() {
 }
 
 function handleChainChoice(e) {
-    const chosen = e.target.dataset.answer;
+    const chosen = e.currentTarget.dataset.answer;
     const correct = currentChallenge.correctAnswer;
     const btns = gameContainer.querySelectorAll('.chain-option-btn');
     btns.forEach(b => b.removeEventListener('click', handleChainChoice));
@@ -367,11 +427,9 @@ function renderTimeline() {
         if (!firstPlayMap.has(key)) firstPlayMap.set(key, d.date);
     });
     const candidates = topItems.slice(0, 100).map(item => ({ item, date: firstPlayMap.get(JSON.stringify([item.name, item.artistName || ''])) })).filter(entry => entry.date);
-    const eligible = candidates.filter(entry => candidates.some(other => other.date !== entry.date));
-    if (!eligible.length) { rounds--; showEndScreen('Not enough distinct first-listen dates to compare.'); return; }
-    const first = eligible[Math.floor(Math.random() * eligible.length)];
-    const closest = candidates.filter(entry => entry.date !== first.date).sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(first.date)) - Math.abs(Date.parse(b.date) - Date.parse(first.date))).slice(0, 5);
-    const [a, b] = shuffle([first, closest[Math.floor(Math.random() * closest.length)]]);
+    const pair = pickComparisonPair(candidates, entry => Date.parse(entry.date), (a, b) => Math.abs(a - b));
+    if (!pair) { rounds--; showEndScreen('Not enough distinct first-listen dates to compare.'); return; }
+    const [a, b] = shuffle(pair);
     const t1 = a.item, t2 = b.item, d1 = a.date, d2 = b.date;
     const correctIndex = d1 < d2 ? 0 : 1;
 
@@ -403,6 +461,47 @@ function renderTimeline() {
     });
 }
 
+// ═══════════════════════════════════════════
+//  GUESS THE ARTIST
+// ═══════════════════════════════════════════
+function renderGuessArtist() {
+    if (!artistQuestions.length) { rounds--; showEndScreen('No more tracks with an unambiguous artist are available.'); return; }
+    const question = pickByDifficulty(artistQuestions);
+    artistQuestions.splice(artistQuestions.indexOf(question), 1);
+    const options = shuffle([question.answer, ...shuffle(artistChoices.filter(artist => artist !== question.answer)).slice(0, 3)]);
+    currentChallenge = { correctAnswer: question.answer };
+
+    gameContainer.innerHTML = `
+        <div class="game-play-screen">
+            ${gameHeader()}
+            <h2 class="game-question">Who performed this track?</h2>
+            <div class="game-subject">
+                <div class="gs-emoji">🎵</div>
+                <div class="gs-name">${esc(question.title)}</div>
+            </div>
+            <div class="game-chain-options">
+                ${options.map(artist => `<button class="chain-option-btn" data-answer="${escAttr(artist)}">${esc(artist)}</button>`).join('')}
+            </div>
+        </div>`;
+    gameContainer.querySelectorAll('.chain-option-btn').forEach(btn => btn.addEventListener('click', handleArtistChoice));
+}
+
+function handleArtistChoice(e) {
+    const chosen = e.currentTarget.dataset.answer;
+    const correct = currentChallenge.correctAnswer;
+    const btns = gameContainer.querySelectorAll('.chain-option-btn');
+    btns.forEach(btn => btn.removeEventListener('click', handleArtistChoice));
+    const isCorrect = chosen === correct;
+    if (isCorrect) { score++; streak++; bestStreak = Math.max(bestStreak, streak); }
+    else streak = 0;
+    btns.forEach(btn => {
+        if (btn.dataset.answer === correct) btn.classList.add('correct');
+        if (btn.dataset.answer === chosen && !isCorrect) btn.classList.add('incorrect');
+    });
+    showFeedback(isCorrect);
+    setTimeout(nextRound, 2000);
+}
+
 function handleTimelineChoice(e) {
     const chosen = parseInt(e.currentTarget.dataset.choice);
     const correct = currentChallenge.correctIndex;
@@ -429,7 +528,7 @@ function handleTimelineChoice(e) {
 //  SHARED UI HELPERS
 // ═══════════════════════════════════════════
 function gameHeader() {
-    const typeNames = { 'higher-lower': '⬆️⬇️ Higher or Lower', 'guess-year': '📅 Guess the Year', 'chain-game': '🔗 Complete the Chain', 'timeline': '⏳ First Listen Order' };
+    const typeNames = { 'higher-lower': '⬆️⬇️ Higher or Lower', 'guess-year': '📅 Guess the Year', 'chain-game': '🔗 Complete the Chain', 'timeline': '⏳ First Listen Order', 'guess-artist': '🎤 Guess the Artist' };
     return `<div class="game-header">
         <div class="game-mode-label">${typeNames[gameType] || 'Game'}</div>
         <div class="game-stats-row">

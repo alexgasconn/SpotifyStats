@@ -530,12 +530,13 @@ Selected year from full dataset.
 
 ### What user sees
 
-Four quiz modes:
+Five quiz modes:
 
 - Higher or Lower
 - Guess the Year
 - Complete the Chain
 - First Listen Order
+- Guess the Artist
 
 ### Data used
 
@@ -543,9 +544,10 @@ Four quiz modes:
 
 ### Transformations
 
-- compares similar listening totals and first-listen dates, excluding ties
+- compares listening totals and first-listen dates, excluding ties; rounds progress from larger differences to closer comparisons
 - Guess the Year uses years with listening activity and requires a unique most-played year
-- Complete the Chain asks for the most frequent different next track within 30 minutes, distinguishing artists and prioritizing other observed transitions as distractors
+- Complete the Chain asks for the most frequent different next track within 30 minutes, distinguishing artists and introducing more challenging distractors in later rounds
+- Guess the Artist asks who performed a track, excluding titles associated with more than one artist in the history
 - ambiguous chains are excluded; games stop with a clear message if there are not enough usable questions
 - tracks score, streak, accuracy, best streak
 
